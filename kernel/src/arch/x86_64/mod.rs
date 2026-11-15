@@ -4,6 +4,7 @@ pub mod interrupts;
 pub mod io;
 pub mod serial;
 pub mod syscall;
+pub mod vga;
 
 core::arch::global_asm!(include_str!("boot.s"));
 core::arch::global_asm!(include_str!("asm/routines.s"));

@@ -78,3 +78,4 @@ Write-Host " Output Directory: $DistDir" -ForegroundColor Green
 Write-Host " Binary:           holaos-kernel-x86_64.elf" -ForegroundColor Green
 Write-Host " SHA-256:          $Hash" -ForegroundColor Green
 Write-Host "=======================================================" -ForegroundColor Green
+

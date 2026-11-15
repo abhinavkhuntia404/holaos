@@ -134,11 +134,7 @@ pub extern "C" fn rust_interrupt_handler(ctx: &mut CpuContext) {
             // IRQ1: Keyboard
             unsafe {
                 let scancode = inb(0x60);
-                if let Some(ch) = crate::keyboard::scancode_to_ascii(scancode) {
-                    crate::serial_println!("[KEYBOARD] Decoded Key: '{}' (scancode: 0x{:02X})", ch, scancode);
-                } else {
-                    crate::serial_println!("[KEYBOARD] Raw scancode: 0x{:02X}", scancode);
-                }
+                crate::keyboard::handle_scancode(scancode);
                 // Send EOI to PIC master
                 outb(0x20, 0x20);
             }

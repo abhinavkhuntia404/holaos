@@ -95,3 +95,4 @@ To boot HOLA OS on physical x86_64 hardware:
    }
    ```
 4. Insert the USB drive into target hardware, ensure serial COM1 or video output is configured, and select the USB drive from the UEFI/BIOS boot menu.
+

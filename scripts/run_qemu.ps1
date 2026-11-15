@@ -41,8 +41,10 @@ if ($Mode -eq "test") {
     Write-Host "[LAUNCH] Executing automated verification in QEMU..." -ForegroundColor Yellow
     & $Qemu -kernel $KernelBin -serial stdio -display none -device isa-debug-exit,iobase=0xf4,iosize=0x04
 } else {
-    # Interactive mode with stdio serial console
+    # Interactive mode with graphical VGA window & stdio serial console
     Write-Host "[LAUNCH] Launching interactive kernel session..." -ForegroundColor Yellow
-    & $Qemu -kernel $KernelBin -serial stdio -display none
+    Write-Host "[HINT] A graphical QEMU display window will open showing the HOLA OS VGA Dashboard." -ForegroundColor Green
+    Write-Host "[HINT] Type commands directly into this terminal window (COM1 serial shell)." -ForegroundColor Green
+    & $Qemu -kernel $KernelBin -serial stdio
 }
 

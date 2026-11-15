@@ -81,7 +81,8 @@ pub static SERIAL1: Mutex<SerialPort> = Mutex::new(unsafe { SerialPort::new(COM1
 #[doc(hidden)]
 pub fn _print(args: fmt::Arguments) {
     use core::fmt::Write;
-    SERIAL1.lock().write_fmt(args).expect("Printing to serial failed");
+    SERIAL1.lock().write_fmt(args).ok();
+    super::vga::_print(args);
 }
 
 #[macro_export]

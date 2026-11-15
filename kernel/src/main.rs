@@ -40,8 +40,9 @@ pub struct HvmMemmapEntry {
 
 #[no_mangle]
 pub extern "C" fn kernel_main(pvh_info_ptr: u64) -> ! {
-    // 1. Initialize 16550 UART COM1 serial controller
+    // 1. Initialize 16550 UART COM1 serial controller & VGA Console
     SERIAL1.lock().init();
+    arch::x86_64::vga::init_vga();
 
     serial_println!("=======================================================");
     serial_println!("        HOLA OS — Bare-Metal x86_64 Kernel");
@@ -181,12 +182,59 @@ pub extern "C" fn kernel_main(pvh_info_ptr: u64) -> ! {
     serial_println!("  - P2: User-Mode Syscall MSR Architecture: OK");
     serial_println!("=======================================================");
 
-    // Clean exit via QEMU debug exit device (iobase 0xf4)
-    shell::execute_command("exit");
+    // 15. Enter live interactive REPL shell
+    serial_println!("=======================================================");
+    serial_println!("  [READY] Interactive Shell active! Type commands below:");
+    serial_println!("  (Try: help, info, mem, time, ls, cat, write, ps, exit)");
+    serial_println!("=======================================================");
+    serial_print!("hola> ");
+
+    let mut line_buf = [0u8; 128];
+    let mut line_len = 0;
 
     loop {
-        unsafe {
-            core::arch::asm!("hlt", options(nomem, nostack));
+        // Poll PS/2 hardware keyboard first (from QEMU GUI window)
+        let ch_opt = if let Some(ch) = keyboard::pop_char() {
+            Some(ch)
+        } else if let Some(b) = SERIAL1.lock().receive_byte() {
+            // Poll COM1 serial next (from terminal console)
+            Some(b as char)
+        } else {
+            None
+        };
+
+        if let Some(ch) = ch_opt {
+            match ch {
+                '\r' | '\n' => {
+                    serial_println!("");
+                    if line_len > 0 {
+                        if let Ok(cmd_str) = core::str::from_utf8(&line_buf[..line_len]) {
+                            shell::execute_command(cmd_str);
+                        }
+                        line_len = 0;
+                    }
+                    serial_print!("hola> ");
+                }
+                '\x08' => {
+                    // Backspace handling
+                    if line_len > 0 {
+                        line_len -= 1;
+                        serial_print!("\x08 \x08");
+                    }
+                }
+                c => {
+                    if line_len < line_buf.len() - 1 && c >= ' ' && c <= '~' {
+                        line_buf[line_len] = c as u8;
+                        line_len += 1;
+                        // Echo character back to both VGA and Serial
+                        serial_print!("{}", c);
+                    }
+                }
+            }
+        } else {
+            unsafe {
+                core::arch::asm!("hlt", options(nomem, nostack));
+            }
         }
     }
 }
