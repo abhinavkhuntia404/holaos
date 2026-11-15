@@ -48,7 +48,7 @@ echo          Launching HOLA OS in QEMU (x86_64)
 echo =======================================================
 set QEMU=C:\Users\victus\qemu\qemu-system-x86_64.exe
 if not exist "%QEMU%" set QEMU=qemu-system-x86_64
-"%QEMU%" -kernel "%~dp0holaos-kernel-x86_64.elf" -serial stdio -display none
+"%QEMU%" -kernel "%~dp0holaos-kernel-x86_64.elf" -serial stdio
 pause
 '@ | Out-File -FilePath "$DistDir\run.bat" -Encoding ascii
 
@@ -59,7 +59,7 @@ $Qemu = "C:\Users\victus\qemu\qemu-system-x86_64.exe"
 if (-not (Test-Path $Qemu)) { $Qemu = "qemu-system-x86_64" }
 $Kernel = Join-Path $PSScriptRoot "holaos-kernel-x86_64.elf"
 Write-Host "Starting HOLA OS in QEMU..." -ForegroundColor Cyan
-& $Qemu -kernel $Kernel -serial stdio -display none
+& $Qemu -kernel $Kernel -serial stdio
 '@ | Out-File -FilePath "$DistDir\run.ps1" -Encoding ascii
 
 # Linux / macOS Shell Launcher
@@ -69,7 +69,7 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 QEMU="${QEMU:-qemu-system-x86_64}"
 echo "Starting HOLA OS in QEMU..."
-exec "$QEMU" -kernel "$SCRIPT_DIR/holaos-kernel-x86_64.elf" -serial stdio -display none
+exec "$QEMU" -kernel "$SCRIPT_DIR/holaos-kernel-x86_64.elf" -serial stdio
 '@ | Out-File -FilePath "$DistDir\run.sh" -Encoding ascii
 
 Write-Host "`n=======================================================" -ForegroundColor Green
