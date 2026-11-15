@@ -170,8 +170,6 @@ pub fn init_idt() {
             options(readonly, nostack, preserves_flags)
         );
     }
-
-    crate::serial_println!("[IDT] Interrupt Descriptor Table loaded (256 vectors registered).");
 }
 
 /// Trigger a controlled breakpoint exception (`int3`) to verify handler operation

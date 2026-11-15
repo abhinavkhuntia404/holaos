@@ -40,8 +40,6 @@ pub fn init_pic() {
         outb(PIC1_DATA, 0xFC); // 11111100b
         outb(PIC2_DATA, 0xFF); // 11111111b
     }
-
-    crate::serial_println!("[PIC] 8259 Dual PIC remapped to vectors 32..47 (IRQ0, IRQ1 unmasked).");
 }
 
 /// Initialize Intel 8254 Programmable Interval Timer (PIT) for periodic ticks
@@ -58,8 +56,6 @@ pub fn init_pit(frequency_hz: u32) {
         // Divisor high byte
         outb(PIT_CHANNEL_0, ((divisor >> 8) & 0xFF) as u8);
     }
-
-    crate::serial_println!("[PIT] Programmable Interval Timer configured at {} Hz (divisor: {}).", frequency_hz, divisor);
 }
 
 /// Send End-of-Interrupt (EOI) to PIC controllers

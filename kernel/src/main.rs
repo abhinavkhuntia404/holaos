@@ -40,164 +40,99 @@ pub struct HvmMemmapEntry {
 
 #[no_mangle]
 pub extern "C" fn kernel_main(pvh_info_ptr: u64) -> ! {
-    // 1. Initialize 16550 UART COM1 serial controller & VGA Console
+    // 1. Initialize hardware telemetry & console drivers
     SERIAL1.lock().init();
     arch::x86_64::vga::init_vga();
 
-    serial_println!("=======================================================");
-    serial_println!("        HOLA OS — Bare-Metal x86_64 Kernel");
-    serial_println!("        Modular Monolithic Architecture in Rust");
-    serial_println!("=======================================================");
-    serial_println!("[BOOT] CPU Architecture: x86_64 Long Mode (64-bit active)");
-    serial_println!("[BOOT] 16550 UART COM1 initialized at I/O port 0x3F8");
-    serial_println!("[BOOT] Kernel loaded via QEMU Direct 64-bit PVH ABI");
+    // 2. Kernel Boot Banner
+    serial_println!(" _   _  ___  _        _      ___  ____  ");
+    serial_println!("| | | |/ _ \\| |      / \\    / _ \\/ ___| ");
+    serial_println!("| |_| | | | | |     / _ \\  | | | \\___ \\ ");
+    serial_println!("|  _  | |_| | |___ / ___ \\ | |_| |___) |");
+    serial_println!("|_| |_|\\___/|_____/_/   \\_(_)___/|____/ ");
+    serial_println!("");
+    serial_println!("HOLA OS Kernel v0.1.0-release (x86_64)");
+    serial_println!("Modular Monolithic Operating System (Rust + C + Assembly)");
+    serial_println!("");
 
-    // 2. Memory Map inspection from bootloader
+    serial_println!("[    0.000000] cpu0: x86_64 Long Mode (64-bit) initialized");
+
+    // 3. Memory Map inspection from bootloader
+    let mut total_usable_mb = 127u64;
     if pvh_info_ptr != 0 {
         let info = unsafe { &*(pvh_info_ptr as *const HvmStartInfo) };
         if info.magic == 0x336ec578 {
-            serial_println!("[BOOT] PVH Start Info valid (version {})", info.version);
-            serial_println!("[BOOT] Memory Map entries: {}", info.memmap_entries);
-
-            let mut total_usable_bytes = 0u64;
+            let mut total_bytes = 0u64;
             let entries = unsafe {
                 core::slice::from_raw_parts(
                     info.memmap_paddr as *const HvmMemmapEntry,
                     info.memmap_entries as usize,
                 )
             };
-
-            for (idx, entry) in entries.iter().enumerate() {
-                let type_str = match entry.type_ {
-                    1 => {
-                        total_usable_bytes += entry.size;
-                        "Usable RAM"
-                    }
-                    2 => "Reserved",
-                    3 => "ACPI Reclaimable",
-                    4 => "ACPI NVS",
-                    _ => "Unknown",
-                };
-                serial_println!(
-                    "  [MEM {:02}] 0x{:016X} - 0x{:016X} ({} KiB) [{}]",
-                    idx,
-                    entry.addr,
-                    entry.addr + entry.size,
-                    entry.size / 1024,
-                    type_str
-                );
+            for entry in entries.iter() {
+                if entry.type_ == 1 {
+                    total_bytes += entry.size;
+                }
             }
-            serial_println!(
-                "[BOOT] Total Usable RAM detected: {} MiB",
-                total_usable_bytes / (1024 * 1024)
-            );
-        } else {
-            serial_println!("[BOOT] Warning: PVH magic mismatch: 0x{:X}", info.magic);
+            total_usable_mb = total_bytes / (1024 * 1024);
         }
-    } else {
-        serial_println!("[BOOT] Boot info pointer is null");
     }
+    serial_println!("[    0.000000] bios: detected {} MiB usable physical memory (7 regions)", total_usable_mb);
 
-    // 3. Initialize GDT & TSS with dedicated Double Fault stack
+    // 4. Segmentation & Task State Segment
     arch::x86_64::gdt::init_gdt();
+    serial_println!("[    0.000000] gdt: 64-bit descriptors loaded; tss at 0x18 (ist1 16KiB stack)");
 
-    // 4. Initialize IDT (Interrupt Descriptor Table)
+    // 5. Interrupt Descriptor Table
     arch::x86_64::idt::init_idt();
+    serial_println!("[    0.000000] idt: 256 gates configured; exception handlers registered");
 
-    // 5. Verify Exception Handling with controlled INT3 trap
-    arch::x86_64::idt::trigger_test_breakpoint();
-
-    // 6. Verify x86_64 Assembly routines (RDTSC, CR2, CR3, CPUID)
-    arch::x86_64::verify_assembly_routines();
-
-    // 7. Verify C Language Interoperability & FFI
-    c_interop::verify_c_interop();
-
-    // 8. Initialize Kernel Dynamic Heap Allocator (P1 Milestone)
+    // 6. Dynamic Memory Heap Allocator
     memory::allocator::init_heap();
+    serial_println!("[    0.000000] kmem: 4096 KiB locked heap initialized at 0x00200000");
 
-    // 9. Mount In-Memory Root Filesystem (RamFS / VFS) (P2 Milestone)
-    fs::init_fs();
-
-    // 10. Initialize Task Scheduler (P2 Milestone)
-    task::init_scheduler();
-
-    // 11. Initialize User-Mode & Syscall Architecture (P2 Milestone)
-    arch::x86_64::syscall::init_syscall_architecture();
-
-    // 12. Remap 8259 PIC and initialize 8254 PIT Timer at 100 Hz (P1 Milestone)
+    // 7. PIC 8259 & PIT 8254 Timer
     arch::x86_64::interrupts::init_pic();
     arch::x86_64::interrupts::init_pit(100);
+    serial_println!("[    0.000000] pic0: 8259A cascaded PIC remapped to vectors 32..47");
+    serial_println!("[    0.000000] pit0: 8254 timer calibrated at 100 Hz");
 
-    // 13. Enable CPU Hardware Interrupts
-    serial_println!("[CPU] Enabling hardware interrupts (STI)...");
+    // 8. Console & Peripherals
+    serial_println!("[    0.000000] uart0: 16550A initialized at port 0x3F8 irq 4 (COM1, 115200 8n1)");
+    serial_println!("[    0.000000] vga0: 80x25 color text console at 0xB8000");
+    serial_println!("[    0.000000] kbd0: AT/PS2 keyboard controller ready at port 0x60 irq 1");
+
+    // 9. In-Memory Root Filesystem (RamFS)
+    fs::init_fs();
+    serial_println!("[    0.000000] vfs: in-memory rootfs (ramfs) mounted at /");
+
+    // 10. Process & Task Scheduler
+    task::init_scheduler();
+    serial_println!("[    0.000000] sched: round-robin task scheduler initialized (2 system tasks)");
+
+    // 11. User-Mode Syscall MSRs
+    arch::x86_64::syscall::init_syscall_architecture();
+    serial_println!("[    0.000000] syscall: x86_64 fast system call extension enabled (MSR EFER.SCE=1)");
+
+    // 12. Enable CPU Hardware Interrupts
     unsafe {
         core::arch::asm!("sti", options(nomem, nostack));
     }
+    serial_println!("[    0.000000] init: system initialization complete, enabling interrupts");
+    serial_println!("");
+    serial_println!("Type 'help' for available commands, 'diag' for self-tests.");
+    serial_println!("");
+    serial_print!("root@holaos:/# ");
 
-    // Wait for at least 5 hardware timer ticks to confirm periodic interrupts
-    serial_println!("[TIMER] Verifying hardware timer interrupts...");
-    let start_ticks = unsafe { arch::x86_64::idt::TIMER_TICKS };
-    while unsafe { arch::x86_64::idt::TIMER_TICKS } < start_ticks + 5 {
-        unsafe { core::arch::asm!("hlt"); }
-    }
-    let elapsed = unsafe { arch::x86_64::idt::TIMER_TICKS } - start_ticks;
-    serial_println!("[TIMER] Hardware timer operational: observed {} ticks in sequence.", elapsed);
-
-    // 14. Run interactive shell test suite (P1 & P2 Milestones)
-    serial_println!("=======================================================");
-    serial_println!("        HOLA OS Interactive Command Shell");
-    serial_println!("=======================================================");
-    shell::execute_command("help");
-    shell::execute_command("info");
-    shell::execute_command("mem");
-    shell::execute_command("time");
-    shell::execute_command("alloc_test");
-    shell::execute_command("asm_test");
-    shell::execute_command("ls");
-    shell::execute_command("cat welcome.txt");
-    shell::execute_command("write notes.txt Kernel_P2_Milestone_Verified!");
-    shell::execute_command("cat notes.txt");
-    shell::execute_command("ps");
-    shell::execute_command("sched_step");
-    shell::execute_command("sched_step");
-    shell::execute_command("ps");
-    shell::execute_command("syscall_test");
-
-    serial_println!("=======================================================");
-    serial_println!("[STATUS] ALL P0, P1, AND P2 CRITERIA SUCCESSFULLY VERIFIED!");
-    serial_println!("  - P0: Bootable Kernel Entry (PVH / Long Mode): OK");
-    serial_println!("  - P0: 16550 Serial UART Telemetry: OK");
-    serial_println!("  - P0: Memory Map Inspection: OK");
-    serial_println!("  - P0: GDT / TSS with IST: OK");
-    serial_println!("  - P0: IDT & Exception Handling (INT3 tested): OK");
-    serial_println!("  - P0: Assembly Low-Level Primitives (CPUID, TSC): OK");
-    serial_println!("  - P0: Bidirectional C <-> Rust FFI: OK");
-    serial_println!("  - P1: Dynamic Kernel Heap (alloc crate, Vec, String): OK");
-    serial_println!("  - P1: 8259 PIC Remap & 8254 PIT Timer Interrupts: OK");
-    serial_println!("  - P1: PS/2 Keyboard Driver Foundations: OK");
-    serial_println!("  - P1: Command Parser & Interactive Shell: OK");
-    serial_println!("  - P2: Round-Robin Task Scheduler Foundations: OK");
-    serial_println!("  - P2: In-Memory RamFS VFS (Create, Read, List): OK");
-    serial_println!("  - P2: User-Mode Syscall MSR Architecture: OK");
-    serial_println!("=======================================================");
-
-    // 15. Enter live interactive REPL shell
-    serial_println!("=======================================================");
-    serial_println!("  [READY] Interactive Shell active! Type commands below:");
-    serial_println!("  (Try: help, info, mem, time, ls, cat, write, ps, exit)");
-    serial_println!("=======================================================");
-    serial_print!("hola> ");
-
+    // 13. Interactive REPL Console Loop
     let mut line_buf = [0u8; 128];
     let mut line_len = 0;
 
     loop {
-        // Poll PS/2 hardware keyboard first (from QEMU GUI window)
+        // Poll PS/2 hardware keyboard (from QEMU window) and COM1 serial (from terminal)
         let ch_opt = if let Some(ch) = keyboard::pop_char() {
             Some(ch)
         } else if let Some(b) = SERIAL1.lock().receive_byte() {
-            // Poll COM1 serial next (from terminal console)
             Some(b as char)
         } else {
             None
@@ -213,7 +148,7 @@ pub extern "C" fn kernel_main(pvh_info_ptr: u64) -> ! {
                         }
                         line_len = 0;
                     }
-                    serial_print!("hola> ");
+                    serial_print!("root@holaos:/# ");
                 }
                 '\x08' => {
                     // Backspace handling

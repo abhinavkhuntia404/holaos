@@ -78,5 +78,4 @@ pub static GLOBAL_FS: Mutex<RamFs> = Mutex::new(RamFs::new());
 
 pub fn init_fs() {
     GLOBAL_FS.lock().init();
-    crate::serial_println!("[VFS] In-Memory Root Filesystem (RamFS) mounted with 3 initial nodes.");
 }

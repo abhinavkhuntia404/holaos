@@ -106,6 +106,4 @@ pub fn init_gdt() {
             options(nostack, preserves_flags)
         );
     }
-
-    crate::serial_println!("[GDT] Global Descriptor Table & TSS initialized (IST 1 active).");
 }

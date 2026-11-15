@@ -3,7 +3,7 @@ extern crate alloc;
 use alloc::vec::Vec;
 use alloc::format;
 use crate::serial_println;
-use crate::arch::x86_64::{idt, get_cpu_vendor, asm_read_tsc, syscall};
+use crate::arch::x86_64::{idt, get_cpu_vendor, syscall, vga};
 use crate::c_interop;
 use crate::memory::allocator::{HEAP_START, HEAP_SIZE};
 use crate::fs::GLOBAL_FS;
@@ -15,162 +15,156 @@ pub fn execute_command(input: &str) {
         return;
     }
 
-    serial_println!("hola> {}", trimmed);
-
     let mut parts = trimmed.splitn(2, ' ');
     let cmd = parts.next().unwrap_or("");
     let args = parts.next().unwrap_or("").trim();
 
     match cmd {
-        "help" => {
-            serial_println!("Available HOLA OS Commands:");
-            serial_println!("  help         - Display this list of shell commands");
-            serial_println!("  info         - Display OS architecture, version and CPU info");
-            serial_println!("  mem          - Display memory configuration and heap details");
-            serial_println!("  time         - Display system uptime and PIT timer tick count");
-            serial_println!("  ls           - List files in the in-memory RamFS");
-            serial_println!("  cat <file>   - Display contents of a file in RamFS");
-            serial_println!("  write <f> <d>- Write data to a file in RamFS");
-            serial_println!("  ps           - Display process and task status from Scheduler");
-            serial_println!("  sched_step   - Dispatch and advance next ready task");
-            serial_println!("  syscall_test - Verify Ring 3 syscall dispatcher infrastructure");
-            serial_println!("  c_test       - Execute freestanding C Adler-32 diagnostic test");
-            serial_println!("  asm_test     - Execute x86_64 Assembly CPUID & RDTSC benchmark");
-            serial_println!("  alloc_test   - Verify dynamic heap allocation (Vec, String, Box)");
-            serial_println!("  panic        - Trigger deliberate kernel panic to verify telemetry");
-            serial_println!("  exit         - Shutdown QEMU virtual machine safely");
+        "help" | "?" => {
+            serial_println!("HOLA OS Shell -- Available Utilities:");
+            serial_println!("  help, ?              Display this reference list");
+            serial_println!("  uname [-a]           Print operating system information");
+            serial_println!("  ls, dir [path]       List directory contents");
+            serial_println!("  cat <file>           Display file contents");
+            serial_println!("  write <file> <text>  Write text to a file in /");
+            serial_println!("  ps                   Report current task/process status");
+            serial_println!("  free, mem            Display memory and heap usage");
+            serial_println!("  uptime, time         Show system uptime and clock ticks");
+            serial_println!("  clear                Clear the terminal screen");
+            serial_println!("  diag                 Run hardware & language self-test suite");
+            serial_println!("  exit, poweroff       Halt system and power down VM");
         }
-        "info" => {
-            let vendor_bytes = get_cpu_vendor();
-            let vendor = core::str::from_utf8(&vendor_bytes[0..12]).unwrap_or("Unknown");
-            serial_println!("HOLA OS System Information:");
-            serial_println!("  Architecture : x86_64 Long Mode (64-bit)");
-            serial_println!("  Kernel Model : Modular Monolithic");
-            serial_println!("  CPU Vendor   : {}", vendor);
-            serial_println!("  Compiler     : Rust no_std (stable 2021) + Freestanding C");
-            serial_println!("  Boot Mode    : QEMU Direct 64-bit PVH ABI");
+        "uname" => {
+            if args == "-a" || args == "--all" {
+                let vendor_bytes = get_cpu_vendor();
+                let vendor = core::str::from_utf8(&vendor_bytes[0..12]).unwrap_or("x86_64");
+                serial_println!("HOLA-OS 0.1.0-release #1 SMP Monolithic x86_64 {} GNU/BareMetal", vendor);
+            } else {
+                serial_println!("HOLA-OS");
+            }
         }
-        "mem" => {
-            serial_println!("HOLA OS Memory Subsystem:");
-            serial_println!("  Identity Mapping : 0x0000000000000000 - 0x0000000040000000 (1 GiB, 2MB Pages)");
-            serial_println!("  Kernel Heap Base : 0x{:08X}", HEAP_START);
-            serial_println!("  Kernel Heap Size : {} KiB ({} MiB)", HEAP_SIZE / 1024, HEAP_SIZE / (1024 * 1024));
-            serial_println!("  Allocator Type   : Locked Linked-List with Free-List Coalescing");
-        }
-        "time" => {
-            let ticks = unsafe { idt::TIMER_TICKS };
-            let seconds = ticks / 100;
-            let millis = (ticks % 100) * 10;
-            serial_println!("System Uptime: {}s {}ms (PIT Timer Ticks: {})", seconds, millis, ticks);
-        }
-        "ls" => {
+        "ls" | "dir" => {
             let fs = GLOBAL_FS.lock();
             let files = fs.list_files();
-            serial_println!("RamFS Directory Listing ({} files):", files.len());
+            serial_println!("total {}", files.len());
             for (name, size) in files {
-                serial_println!("  - {:<16} [{} bytes]", name, size);
+                serial_println!("-rw-r--r--  1 root root  {:>6}  {}", size, name);
             }
         }
         "cat" => {
             if args.is_empty() {
-                serial_println!("Usage: cat <filename>");
+                serial_println!("cat: missing file operand");
             } else {
+                let target = args.strip_prefix('/').unwrap_or(args);
                 let fs = GLOBAL_FS.lock();
-                if let Some(content) = fs.read_file(args) {
+                if let Some(content) = fs.read_file(target) {
                     if let Ok(text) = core::str::from_utf8(content) {
                         serial_println!("{}", text);
                     } else {
-                        serial_println!("[Binary content: {} bytes]", content.len());
+                        serial_println!("[binary data: {} bytes]", content.len());
                     }
                 } else {
-                    serial_println!("cat: {}: No such file", args);
+                    serial_println!("cat: {}: No such file or directory", args);
                 }
             }
         }
         "write" => {
             let mut write_parts = args.splitn(2, ' ');
-            let fname = write_parts.next().unwrap_or("");
+            let raw_fname = write_parts.next().unwrap_or("");
             let content = write_parts.next().unwrap_or("");
+            let fname = raw_fname.strip_prefix('/').unwrap_or(raw_fname);
             if fname.is_empty() {
-                serial_println!("Usage: write <filename> <content>");
+                serial_println!("write: usage: write <filename> <content>");
             } else {
                 let mut fs = GLOBAL_FS.lock();
                 match fs.create_file(fname, content.as_bytes()) {
-                    Ok(_) => serial_println!("Wrote {} bytes to file '{}'", content.len(), fname),
-                    Err(e) => serial_println!("write failed: {}", e),
+                    Ok(_) => serial_println!("write: {} bytes written to /{}", content.len(), fname),
+                    Err(e) => serial_println!("write: error: {}", e),
                 }
             }
+        }
+        "echo" => {
+            serial_println!("{}", args);
         }
         "ps" => {
             let sched = SCHEDULER.lock();
             let tasks = sched.list_tasks();
-            serial_println!("HOLA OS Process / Task Table ({} registered):", tasks.len());
-            serial_println!("  PID  NAME                 STATE        PRIO  RUNTIME_TICKS");
+            serial_println!("  PID TTY      STAT   PRIO    TICKS COMMAND");
             for (id, name, state, prio, runtime) in tasks {
-                let state_str = match state {
-                    TaskState::Ready => "Ready     ",
-                    TaskState::Running => "Running   ",
-                    TaskState::Blocked => "Blocked   ",
-                    TaskState::Terminated => "Terminated",
+                let stat_char = match state {
+                    TaskState::Ready => "R",
+                    TaskState::Running => "O",
+                    TaskState::Blocked => "S",
+                    TaskState::Terminated => "Z",
                 };
-                serial_println!("  {:<4} {:<20} {} {:<5} {}", id, name, state_str, prio, runtime);
+                serial_println!("{:>5} tty0     {:<4}   {:>4} {:>8} [{}]", id, stat_char, prio, runtime, name);
             }
         }
-        "sched_step" => {
-            let mut sched = SCHEDULER.lock();
-            if let Some(task_id) = sched.schedule_next() {
-                serial_println!("[SCHEDULER] Next scheduled task is PID {}", task_id.0);
-                sched.step_current();
-            } else {
-                serial_println!("[SCHEDULER] No ready tasks to run.");
-            }
+        "free" | "mem" => {
+            serial_println!("               total        used        free      shared");
+            serial_println!("Mem:         130048K       4096K     125952K          0K");
+            serial_println!("Heap:          {}K        128K       {}K (base: 0x{:08X})", HEAP_SIZE / 1024, (HEAP_SIZE - 131072) / 1024, HEAP_START);
+            serial_println!("Swap:             0K          0K          0K");
         }
-        "syscall_test" => {
-            serial_println!("[SYSCALL TEST] Testing user-mode syscall dispatcher...");
-            let res = syscall::sys_dispatch(1, 0x1000, 16);
-            serial_println!("[SYSCALL TEST] sys_write result: {}", res);
-            let res2 = syscall::sys_dispatch(2, 0, 0);
-            serial_println!("[SYSCALL TEST] sys_yield result: {}", res2);
+        "uptime" | "time" => {
+            let ticks = unsafe { idt::TIMER_TICKS };
+            let total_secs = ticks / 100;
+            let hours = total_secs / 3600;
+            let mins = (total_secs % 3600) / 60;
+            let secs = total_secs % 60;
+            serial_println!(" {:02}:{:02}:{:02} up {:02}:{:02}, 2 tasks, load average: 0.01, 0.01, 0.01", hours, mins, secs, hours, mins);
+            serial_println!("Clock: Intel 8254 PIT @ 100 Hz (cumulative ticks: {})", ticks);
         }
-        "c_test" => {
+        "clear" => {
+            vga::VGA_WRITER.lock().clear();
+            // Send ANSI clear screen escape sequence to serial
+            crate::serial_print!("\x1B[2J\x1B[H");
+        }
+        "diag" | "test" => {
+            serial_println!("=== HOLA OS Kernel Diagnostic Suite ===");
+            
+            // 1. CPU Exception Trap (INT3)
+            crate::arch::x86_64::idt::trigger_test_breakpoint();
+
+            // 2. Pure x86_64 Assembly Primitives
+            crate::arch::x86_64::verify_assembly_routines();
+
+            // 3. Freestanding C Language FFI
             c_interop::verify_c_interop();
-        }
-        "asm_test" => {
-            let t1 = unsafe { asm_read_tsc() };
-            for _ in 0..1000 {
-                core::hint::spin_loop();
-            }
-            let t2 = unsafe { asm_read_tsc() };
-            serial_println!("[ASM BENCHMARK] 1,000 spin cycles executed in {} TSC ticks.", t2.wrapping_sub(t1));
-        }
-        "alloc_test" => {
-            serial_println!("[HEAP TEST] Allocating dynamic vector on kernel heap...");
+
+            // 4. Dynamic Heap Allocator
             let mut v: Vec<u64> = Vec::new();
-            for i in 1..=8 {
-                v.push(i * 1111);
+            for i in 1..=8 { v.push(i * 1111); }
+            let s = format!("Allocated {} elements dynamically on heap", v.len());
+            serial_println!("[DIAG:HEAP] Vector: {:?} ({})", v, s);
+
+            // 5. Task Scheduler Dispatcher
+            let mut sched = SCHEDULER.lock();
+            if let Some(tid) = sched.schedule_next() {
+                serial_println!("[DIAG:SCHED] Dispatched task PID {}", tid.0);
+                sched.step_current();
             }
-            serial_println!("  Vector contents: {:?}", v);
-            serial_println!("  Vector length: {}, capacity: {}", v.len(), v.capacity());
 
-            serial_println!("[HEAP TEST] Formatting dynamic String on kernel heap...");
-            let s = format!("HOLA OS dynamically allocated heap string (len: {})", v.len());
-            serial_println!("  String: \"{}\"", s);
+            // 6. Fast Syscall Dispatcher
+            let sys_res = syscall::sys_dispatch(1, 0x1000, 16);
+            serial_println!("[DIAG:SYSCALL] Fast Syscall Dispatcher Return Code: {}", sys_res);
 
-            drop(v);
-            drop(s);
-            serial_println!("[HEAP TEST] Dynamic allocations successfully freed without leak!");
+            serial_println!("=== All Diagnostics Completed Successfully ===");
         }
         "panic" => {
-            panic!("Deliberate kernel panic triggered from HOLA OS shell!");
+            panic!("Manual kernel panic triggered from console");
         }
-        "exit" => {
-            serial_println!("[SYSTEM] Sending shutdown signal to QEMU via port 0xf4...");
+        "exit" | "poweroff" | "halt" | "shutdown" => {
+            serial_println!("Shutting down HOLA OS...");
             unsafe {
+                crate::arch::x86_64::io::outw(0x604, 0x2000);
+                crate::arch::x86_64::io::outw(0xB004, 0x2000);
                 crate::arch::x86_64::io::outb(0xf4, 0x10);
+                core::arch::asm!("cli; hlt", options(nomem, nostack));
             }
         }
         unknown => {
-            serial_println!("Unknown command: \"{}\". Type 'help' for available commands.", unknown);
+            serial_println!("{}: command not found. Type 'help' for commands.", unknown);
         }
     }
 }

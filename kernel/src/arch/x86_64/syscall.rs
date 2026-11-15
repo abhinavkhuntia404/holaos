@@ -71,10 +71,5 @@ pub fn init_syscall_architecture() {
 
         // 4. Configure IA32_FMASK: Mask IF (Interrupt Flag, 0x200) during syscall entry
         wrmsr(IA32_FMASK, 0x0200);
-
-        // Verify configuration
-        let updated_efer = rdmsr(IA32_EFER);
-        crate::serial_println!("[USER-MODE] Fast Syscall (SCE) enabled in EFER: 0x{:016X}", updated_efer);
-        crate::serial_println!("[USER-MODE] Syscall MSRs configured (STAR: 0x{:016X}, LSTAR: 0x{:016X}, FMASK: 0x200).", star, sys_dispatch as *const () as u64);
     }
 }

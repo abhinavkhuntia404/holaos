@@ -4,10 +4,10 @@ use alloc::vec::Vec;
 use spin::Mutex;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum TaskState {
     Ready,
     Running,
-    #[allow(dead_code)]
     Blocked,
     Terminated,
 }
@@ -52,7 +52,6 @@ impl TaskScheduler {
             entry,
         });
 
-        crate::serial_println!("[SCHEDULER] Spawned Task #{}: '{}' (Priority: {})", id.0, name, priority);
         id
     }
 
@@ -112,5 +111,4 @@ pub fn init_scheduler() {
     let mut sched = SCHEDULER.lock();
     sched.spawn("idle_worker", idle_task_worker, 1);
     sched.spawn("telemetry_worker", telemetry_task_worker, 2);
-    crate::serial_println!("[SCHEDULER] Cooperative Task Scheduler initialized (2 tasks enqueued).");
 }

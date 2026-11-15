@@ -139,9 +139,4 @@ pub fn init_heap() {
     unsafe {
         ALLOCATOR.init(HEAP_START, HEAP_SIZE);
     }
-    crate::serial_println!(
-        "[HEAP] Dynamic Memory Allocator initialized at 0x{:08X} (Capacity: {} KiB)",
-        HEAP_START,
-        HEAP_SIZE / 1024
-    );
 }
