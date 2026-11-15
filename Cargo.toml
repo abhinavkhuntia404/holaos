@@ -1,0 +1,13 @@
+[workspace]
+members = [
+    "kernel",
+    "builder",
+    "crates/bootloader_api"
+]
+resolver = "2"
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
