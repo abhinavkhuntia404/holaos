@@ -6,6 +6,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [0.2.0] — 2026-11-16 (Phase 2 + Phase 3: Graphical Desktop Release)
+
+### Added
+- **High-Resolution Graphical Subsystem & Double-Buffering (FR-01, FR-02, FR-03)**:
+  - Extended identity-mapped virtual memory from 1 GiB to full 4 GiB via 4 Page Directory tables in `boot.s` to allow transparent access to PCI MMIO and the Linear Framebuffer.
+  - PCI configuration space bus scanner (`pci.rs`) detecting Display Controller Class `0x03` / Bochs/QEMU VGA (`0x1234:0x1111`) and retrieving 32-bit BAR0 Linear Framebuffer base (`0xFD000000`).
+  - Bochs Graphics Adapter (BGA) hardware controller driver (`bga.rs`) setting video mode to $1024 \times 768 \times 32\text{ bpp}$ true color.
+  - Double buffering engine (`display.rs`) utilizing a dedicated 3.14 MiB backbuffer at physical address `0x0200_0000` with zero-flicker 64-bit quadword block presentation (`present()`).
+  - 2D graphics primitive renderer (`canvas.rs`): `draw_pixel`, `draw_rect`, `fill_rect`, `draw_gradient_v`, `draw_line` (Bresenham's algorithm), `draw_char`, `draw_string`, and rectangular `blit`.
+  - Embedded 8×16 monospace bitmap font (`font.rs`) for crisp typography.
+- **Interactive Mouse & Keyboard Subsystems (FR-04, FR-05)**:
+  - PS/2 Mouse Controller Driver (`mouse.rs`) on ports `0x60`/`0x64` with IRQ12 interrupt handler, 3-byte streaming packet decoding, screen coordinate clamping, button click detection, and software arrow cursor rendering.
+  - Cascaded PIC configuration unmasking Slave IRQ12 and Master IRQ2.
+  - Enhanced keyboard event handling with real-time character delivery to active window.
+- **Kernel Memory & Hardware Foundations (FR-06, FR-07)**:
+  - Physical Memory Manager (PMM) bitmap frame allocator (`pmm.rs`) managing 23,296 physical 4 KiB frames (~91 MiB) with automated verification tests.
+  - Expanded Kernel Locked Linked-List Heap to 16 MiB (`0x0020_0000` to `0x0120_0000`).
+  - Interrupt Descriptor Table extended to handle Vector 44 (IRQ12 Mouse).
+- **Windowing System & Desktop Environment (FR-08, FR-09, FR-10, FR-11, FR-12)**:
+  - Multi-window Window Manager (`wm.rs`, `window.rs`) supporting Z-order stacking, titlebar gradient rendering, close `[X]` and minimize `[-]` buttons, titlebar mouse dragging, and window focusing.
+  - Desktop Shell (`desktop.rs`) featuring an original deep slate vertical gradient wallpaper, the bottom HOLA Bar (taskbar) with launcher button `[ HOLA ]`, active window indicators with focus line, and a live system tray (RAM gauge and real-time clock).
+  - Application Launcher popup menu with one-click access to Terminal, Settings, File Explorer, Diagnostics, and Power Off.
+  - Native Graphical Terminal application (`terminal.rs`) rendering a live monospace text grid inside a movable window with full command history, bidirectional shell, and real-time COM1 serial mirroring.
+  - Native Settings application (`settings.rs`) detailing display resolution, memory pools, hardware devices, and themes.
+  - Native File Explorer application (`file_explorer.rs`) inspecting in-memory RamFS directory contents and file previews.
+  - Real-time timer-driven task scheduling hooked into PIT IRQ0 timer ticks.
+
+---
+
 ## [0.1.0] — 2026-11-15 (Initial Verified MVP Release)
 
 ### Added

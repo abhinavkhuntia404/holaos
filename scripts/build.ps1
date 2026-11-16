@@ -32,7 +32,10 @@ if (-not $Tcc) {
     Write-Error "Tiny C Compiler (TCC) was not found."
 }
 
-$LlvmAr = "C:\Users\victus\.rustup\toolchains\stable-x86_64-pc-windows-gnu\lib\rustlib\x86_64-pc-windows-gnu\bin\llvm-ar.exe"
+$LlvmAr = "C:\Users\victus\.rustup\toolchains\stable-x86_64-pc-windows-msvc\lib\rustlib\x86_64-pc-windows-msvc\bin\llvm-ar.exe"
+if (-not (Test-Path $LlvmAr)) {
+    $LlvmAr = "C:\Users\victus\.rustup\toolchains\stable-x86_64-pc-windows-gnu\lib\rustlib\x86_64-pc-windows-gnu\bin\llvm-ar.exe"
+}
 if (-not (Test-Path $LlvmAr)) {
     $LlvmAr = (Get-Command llvm-ar -ErrorAction SilentlyContinue).Source
 }
@@ -75,10 +78,15 @@ if ($LASTEXITCODE -ne 0) {
 
 $KernelBin = "target/x86_64-unknown-none/$ProfileName/kernel"
 if (Test-Path $KernelBin) {
-    $Hash = (Get-FileHash -Path $KernelBin -Algorithm SHA256).Hash
+    if (-not (Test-Path "dist")) {
+        New-Item -ItemType Directory -Path "dist" | Out-Null
+    }
+    Copy-Item $KernelBin -Destination "dist/holaos-kernel-x86_64.elf" -Force
+    $Hash = (Get-FileHash -Path "dist/holaos-kernel-x86_64.elf" -Algorithm SHA256).Hash
+    "$Hash  holaos-kernel-x86_64.elf" | Out-File -FilePath "dist/CHECKSUMS.sha256" -Encoding ascii
     Write-Host "`n=======================================================" -ForegroundColor Green
     Write-Host " BUILD SUCCESSFUL" -ForegroundColor Green
-    Write-Host " Kernel Binary: $KernelBin" -ForegroundColor Green
+    Write-Host " Kernel Binary: dist/holaos-kernel-x86_64.elf" -ForegroundColor Green
     Write-Host " SHA-256:       $Hash" -ForegroundColor Green
     Write-Host "=======================================================" -ForegroundColor Green
 } else {

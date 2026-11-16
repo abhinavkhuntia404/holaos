@@ -80,11 +80,20 @@ impl TaskScheduler {
         if let Some(idx) = self.current_idx {
             if self.tasks[idx].state == TaskState::Running {
                 let entry = self.tasks[idx].entry;
-                crate::serial_println!("[SCHEDULER] Dispatching Task #{}: '{}'", self.tasks[idx].id.0, self.tasks[idx].name);
                 entry();
-                // Mark complete for single-shot cooperative task
-                self.tasks[idx].state = TaskState::Terminated;
+                self.tasks[idx].runtime_ticks = self.tasks[idx].runtime_ticks.wrapping_add(1);
             }
+        }
+    }
+
+    pub fn on_timer_tick(&mut self) {
+        if let Some(idx) = self.current_idx {
+            self.tasks[idx].runtime_ticks = self.tasks[idx].runtime_ticks.wrapping_add(1);
+            if self.tasks[idx].runtime_ticks % 100 == 0 {
+                let _ = self.schedule_next();
+            }
+        } else {
+            let _ = self.schedule_next();
         }
     }
 
@@ -99,12 +108,19 @@ impl TaskScheduler {
 
 pub static SCHEDULER: Mutex<TaskScheduler> = Mutex::new(TaskScheduler::new());
 
+static mut IDLE_CYCLES: u64 = 0;
+static mut TELEMETRY_CYCLES: u64 = 0;
+
 fn idle_task_worker() {
-    crate::serial_println!("  -> [TASK:IDLE] Background system monitor cycle completed.");
+    unsafe {
+        IDLE_CYCLES = IDLE_CYCLES.wrapping_add(1);
+    }
 }
 
 fn telemetry_task_worker() {
-    crate::serial_println!("  -> [TASK:TELEMETRY] Sensor & UART heartbeat tick OK.");
+    unsafe {
+        TELEMETRY_CYCLES = TELEMETRY_CYCLES.wrapping_add(1);
+    }
 }
 
 pub fn init_scheduler() {

@@ -36,9 +36,10 @@ pub fn init_pic() {
         outb(PIC2_DATA, 0x01);
         io_wait();
 
-        // Unmask IRQ0 (Timer) and IRQ1 (Keyboard), mask rest
-        outb(PIC1_DATA, 0xFC); // 11111100b
-        outb(PIC2_DATA, 0xFF); // 11111111b
+        // Unmask IRQ0 (Timer), IRQ1 (Keyboard), IRQ2 (Cascade line to PIC2) on Master
+        // Unmask IRQ12 (PS/2 Mouse) on Slave
+        outb(PIC1_DATA, 0xF8); // 11111000b: IRQ0, IRQ1, IRQ2 unmasked
+        outb(PIC2_DATA, 0xEF); // 11101111b: IRQ12 (bit 4) unmasked
     }
 }
 

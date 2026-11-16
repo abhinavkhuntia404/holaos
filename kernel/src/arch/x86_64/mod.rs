@@ -1,7 +1,9 @@
+pub mod bga;
 pub mod gdt;
 pub mod idt;
 pub mod interrupts;
 pub mod io;
+pub mod pci;
 pub mod serial;
 pub mod syscall;
 pub mod vga;

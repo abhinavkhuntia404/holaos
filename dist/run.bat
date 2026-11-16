@@ -1,7 +1,7 @@
 @echo off
 setlocal
 echo =======================================================
-echo          Launching HOLA OS in QEMU (x86_64)
+echo     Launching HOLA OS Graphical Desktop in QEMU
 echo =======================================================
 set QEMU=C:\Users\victus\qemu\qemu-system-x86_64.exe
 if not exist "%QEMU%" set QEMU=qemu-system-x86_64

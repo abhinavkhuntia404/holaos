@@ -30,6 +30,7 @@ ISR_ERR_CODE    14  /* #PF Page Fault */
 /* Hardware IRQs (32..47) */
 ISR_NO_ERR_CODE 32  /* IRQ0: PIT Timer */
 ISR_NO_ERR_CODE 33  /* IRQ1: PS/2 Keyboard */
+ISR_NO_ERR_CODE 44  /* IRQ12: PS/2 Mouse */
 
 .extern rust_interrupt_handler
 

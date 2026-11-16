@@ -80,6 +80,7 @@ extern "C" {
     fn isr_14();
     fn isr_32();
     fn isr_33();
+    fn isr_44();
 }
 
 pub static mut TIMER_TICKS: u64 = 0;
@@ -129,6 +130,9 @@ pub extern "C" fn rust_interrupt_handler(ctx: &mut CpuContext) {
                 // Send EOI to PIC master
                 outb(0x20, 0x20);
             }
+            if let Some(mut sched) = crate::task::SCHEDULER.try_lock() {
+                sched.on_timer_tick();
+            }
         }
         33 => {
             // IRQ1: Keyboard
@@ -136,6 +140,16 @@ pub extern "C" fn rust_interrupt_handler(ctx: &mut CpuContext) {
                 let scancode = inb(0x60);
                 crate::keyboard::handle_scancode(scancode);
                 // Send EOI to PIC master
+                outb(0x20, 0x20);
+            }
+        }
+        44 => {
+            // IRQ12: PS/2 Mouse
+            unsafe {
+                let byte = inb(0x60);
+                crate::mouse::handle_mouse_byte(byte);
+                // Send EOI to both Slave (0xA0) and Master (0x20) PIC
+                outb(0xA0, 0x20);
                 outb(0x20, 0x20);
             }
         }
@@ -158,6 +172,7 @@ pub fn init_idt() {
         IDT[14].set_handler(isr_14 as *const () as u64, 0);
         IDT[32].set_handler(isr_32 as *const () as u64, 0);
         IDT[33].set_handler(isr_33 as *const () as u64, 0);
+        IDT[44].set_handler(isr_44 as *const () as u64, 0);
 
         let idt_desc = IdtDescriptor {
             limit: (core::mem::size_of::<[IdtEntry; 256]>() - 1) as u16,

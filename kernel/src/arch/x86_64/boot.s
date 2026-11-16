@@ -23,21 +23,33 @@ pvh_start:
     or eax, 0x03
     mov [boot_pml4], eax
 
-    /* PDPT[0] = PD | 0x03 */
-    mov eax, offset boot_pd
+    /* PDPT[0..3] = boot_pd0..3 | 0x03 (Maps full 4GB physical space) */
+    mov eax, offset boot_pd0
     or eax, 0x03
     mov [boot_pdpt], eax
 
-    /* Identity map first 1GB with 2MB huge pages */
+    mov eax, offset boot_pd0 + 4096
+    or eax, 0x03
+    mov [boot_pdpt + 8], eax
+
+    mov eax, offset boot_pd0 + 8192
+    or eax, 0x03
+    mov [boot_pdpt + 16], eax
+
+    mov eax, offset boot_pd0 + 12288
+    or eax, 0x03
+    mov [boot_pdpt + 24], eax
+
+    /* Identity map first 4GB with 2MB huge pages (2048 entries * 2MB = 4096MB) */
     xor ecx, ecx
 1:
     mov eax, 0x200000
     mul ecx
     or eax, 0x83
-    mov [boot_pd + ecx * 8], eax
-    mov [boot_pd + ecx * 8 + 4], edx
+    mov [boot_pd0 + ecx * 8], eax
+    mov [boot_pd0 + ecx * 8 + 4], edx
     inc ecx
-    cmp ecx, 512
+    cmp ecx, 2048
     jne 1b
 
     /* Load CR3 */
@@ -93,8 +105,8 @@ boot_pml4:
     .skip 4096
 boot_pdpt:
     .skip 4096
-boot_pd:
-    .skip 4096
+boot_pd0:
+    .skip 16384
 boot_stack_bottom:
     .skip 16384
 boot_stack_top:

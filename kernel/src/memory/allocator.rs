@@ -2,7 +2,7 @@ use core::alloc::{GlobalAlloc, Layout};
 use spin::Mutex;
 
 pub const HEAP_START: usize = 0x0020_0000; // 2 MiB
-pub const HEAP_SIZE: usize = 4 * 1024 * 1024; // 4 MiB
+pub const HEAP_SIZE: usize = 16 * 1024 * 1024; // 16 MiB (2 MiB to 18 MiB)
 
 struct ListNode {
     size: usize,
