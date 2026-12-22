@@ -37,3 +37,4 @@ $Proc.WaitForExit(4000)
 if (-not $Proc.HasExited) {
     Stop-Process -Id $Proc.Id -Force
 }
+

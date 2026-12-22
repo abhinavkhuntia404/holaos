@@ -38,6 +38,8 @@ impl KeyboardQueue {
 
 pub static KEYBOARD_QUEUE: Mutex<KeyboardQueue> = Mutex::new(KeyboardQueue::new());
 static SHIFT_ACTIVE: Mutex<bool> = Mutex::new(false);
+static CTRL_ACTIVE: Mutex<bool> = Mutex::new(false);
+static ALT_ACTIVE: Mutex<bool> = Mutex::new(false);
 
 pub fn push_char(c: char) {
     KEYBOARD_QUEUE.lock().push(c);
@@ -48,7 +50,7 @@ pub fn pop_char() -> Option<char> {
 }
 
 pub fn handle_scancode(scancode: u8) {
-    // Check shift press / release
+    // Check shift / ctrl press & release
     match scancode {
         0x2A | 0x36 => {
             *SHIFT_ACTIVE.lock() = true;
@@ -58,12 +60,56 @@ pub fn handle_scancode(scancode: u8) {
             *SHIFT_ACTIVE.lock() = false;
             return;
         }
+        0x1D => {
+            *CTRL_ACTIVE.lock() = true;
+            return;
+        }
+        0x9D => {
+            *CTRL_ACTIVE.lock() = false;
+            return;
+        }
+        0x38 => {
+            *ALT_ACTIVE.lock() = true;
+            return;
+        }
+        0xB8 => {
+            *ALT_ACTIVE.lock() = false;
+            return;
+        }
         _ => {}
     }
 
     // Ignore key release scancodes (bit 7 set)
     if (scancode & 0x80) != 0 {
         return;
+    }
+
+    let is_alt = *ALT_ACTIVE.lock();
+    if is_alt {
+        match scancode {
+            0x0F => { push_char('\x11'); return; } // Alt+Tab: Focus next window
+            0x3E => { push_char('\x12'); return; } // Alt+F4: Close focused window
+            0x02 => { push_char('\x13'); return; } // Alt+1: Workspace 1
+            0x03 => { push_char('\x14'); return; } // Alt+2: Workspace 2
+            0x04 => { push_char('\x15'); return; } // Alt+3: Workspace 3
+            0x05 => { push_char('\x17'); return; } // Alt+4: Workspace 4
+            _ => {}
+        }
+    }
+
+    let is_ctrl = *CTRL_ACTIVE.lock();
+    if is_ctrl {
+        match scancode {
+            0x2E => {
+                push_char('\x03'); // Ctrl+C
+                return;
+            }
+            0x2F => {
+                push_char('\x16'); // Ctrl+V
+                return;
+            }
+            _ => {}
+        }
     }
 
     let is_shift = *SHIFT_ACTIVE.lock();

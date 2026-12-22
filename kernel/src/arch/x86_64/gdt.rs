@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 #[repr(C, packed)]
 pub struct TaskStateSegment {
     reserved1: u32,
@@ -36,20 +38,36 @@ pub struct GdtDescriptor {
 
 #[repr(C, align(8))]
 pub struct GdtEntries {
-    null: u64,
-    kernel_code: u64,
-    kernel_data: u64,
-    tss_low: u64,
-    tss_high: u64,
+    pub null: u64,
+    pub kernel_code: u64, // 0x08
+    pub kernel_data: u64, // 0x10
+    pub user_data: u64,   // 0x18 | 3 = 0x1B
+    pub user_code: u64,   // 0x20 | 3 = 0x23
+    pub tss_low: u64,     // 0x28
+    pub tss_high: u64,    // 0x30
 }
 
 pub static mut GDT: GdtEntries = GdtEntries {
     null: 0,
     kernel_code: 0x00AF9A000000FFFF, // 64-bit code segment, DPL 0
     kernel_data: 0x00CF92000000FFFF, // 64-bit data segment, DPL 0
+    user_data:   0x00CFF2000000FFFF, // 64-bit user data segment, DPL 3
+    user_code:   0x00AFFA000000FFFF, // 64-bit user code segment, DPL 3
     tss_low: 0,
     tss_high: 0,
 };
+
+pub const KERNEL_CS: u16 = 0x08;
+pub const KERNEL_DS: u16 = 0x10;
+pub const USER_DS: u16 = 0x18 | 3; // 0x1B
+pub const USER_CS: u16 = 0x20 | 3; // 0x23
+pub const TSS_SELECTOR: u16 = 0x28;
+
+pub fn set_tss_rsp0(stack_top: u64) {
+    unsafe {
+        (*core::ptr::addr_of_mut!(TSS)).rsp[0] = stack_top;
+    }
+}
 
 pub fn init_gdt() {
     unsafe {
@@ -99,10 +117,10 @@ pub fn init_gdt() {
             options(nostack, preserves_flags)
         );
 
-        // Load Task Register (TSS selector is 0x18)
+        // Load Task Register (TSS selector is 0x28)
         core::arch::asm!(
             "ltr ax",
-            in("ax") 0x18u16,
+            in("ax") TSS_SELECTOR,
             options(nostack, preserves_flags)
         );
     }

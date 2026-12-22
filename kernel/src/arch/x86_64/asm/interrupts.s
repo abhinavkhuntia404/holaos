@@ -85,3 +85,53 @@ isr_common_stub:
 
     iretq
 
+/* ------------------------------------------------------------------------- */
+/* Fast Syscall Entry (IA32_LSTAR)                                           */
+/* ------------------------------------------------------------------------- */
+.global syscall_entry
+.extern rust_syscall_handler
+syscall_entry:
+    mov [user_saved_rsp], rsp
+    mov rsp, offset kernel_syscall_stack_top
+
+    push qword ptr [user_saved_rsp]
+    push r11
+    push rcx
+    push rbp
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+
+    mov r8, r10     /* arg4 (from R10) */
+    mov rcx, rdx    /* arg3 (from RDX) */
+    mov rdx, rsi    /* arg2 (from RSI) */
+    mov rsi, rdi    /* arg1 (from RDI) */
+    mov rdi, rax    /* syscall_nr (from RAX) */
+
+    call rust_syscall_handler
+
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    pop rbp
+    pop rcx
+    pop r11
+    pop rsp
+
+    sysretq
+
+.section .bss, "aw", @nobits
+.align 16
+.global user_saved_rsp
+user_saved_rsp:
+    .quad 0
+kernel_syscall_stack:
+    .skip 16384
+.global kernel_syscall_stack_top
+kernel_syscall_stack_top:
+
+

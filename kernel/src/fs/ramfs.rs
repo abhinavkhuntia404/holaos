@@ -76,6 +76,7 @@ impl RamFs {
 
 pub static GLOBAL_FS: Mutex<RamFs> = Mutex::new(RamFs::new());
 
+#[allow(dead_code)]
 pub fn init_fs() {
     GLOBAL_FS.lock().init();
 }

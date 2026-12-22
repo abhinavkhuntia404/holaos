@@ -4,4 +4,7 @@
 *.a
 *.bin
 *.log
-
+*.ppm
+dist/hola_disk.img
+vga_clean.png
+vga_screenshot.png

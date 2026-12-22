@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HOLA OS 5.0 — Independent Bare-Metal x86-64 Operating System</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="#">
+        <span class="brand-dot"></span>
+        <span>HOLA OS</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#features">Architecture</a>
+        <a href="#screenshots">Screenshots</a>
+        <a href="#qa">QA Report</a>
+        <a href="#downloads">Downloads</a>
+        <a href="#sdk">SDK</a>
+        <a href="https://github.com/abhinavkhuntia404/holaos" target="_blank" rel="noopener">GitHub</a>
+        <button id="theme-toggle" class="btn btn-secondary" type="button">Dark Mode</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero" style="border-top:none;">
+      <div>
+        <span class="badge mono">v5.0.0-qemu · x86-64 Bare-Metal · Rust + C + Assembly</span>
+        <h1>Human-Oriented Learning Architecture.</h1>
+        <p class="lead">
+          An independent 64-bit desktop operating system built from scratch—not a Linux distribution or shell.
+          Boots directly into x86-64 Long Mode with its own 4-level VMM, preemptive scheduler, Ring 3 ELF64 isolation,
+          FAT32 + AHCI storage, TCP/IP stack, window manager, and 11 native applications.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#downloads">Run in QEMU</a>
+          <a class="btn btn-secondary" href="https://github.com/abhinavkhuntia404/holaos" target="_blank" rel="noopener">View Source</a>
+        </div>
+      </div>
+      <div class="hero-shot">
+        <img src="assets/desktop_hola_1_0.png" alt="HOLA OS Desktop running in QEMU" />
+      </div>
+    </section>
+
+    <section id="features">
+      <h2>Core Architecture (HOLA 1.0–5.0)</h2>
+      <p class="section-sub">Every subsystem below is implemented in freestanding <code>#![no_std]</code> Rust, Assembly, and C.</p>
+      <div class="grid-3">
+        <div class="card">
+          <h3>Kernel &amp; Ring 3 Isolation</h3>
+          <ul>
+            <li>PVH 64-bit Long Mode boot, GDT/TSS/IDT</li>
+            <li>4-level paging VMM with supervisor 0–4 GiB guard</li>
+            <li>100 Hz PIT preemptive scheduler &amp; <code>syscall</code>/<code>sysret</code></li>
+            <li>Static ELF64 loader &amp; hardware <code>#PF</code> fault isolation</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Storage &amp; Hardware</h3>
+          <ul>
+            <li>VirtIO-Blk PCI + real MMIO <strong>AHCI SATA</strong> driver</li>
+            <li>FAT32 persistent filesystem, RamFS, DevFS, 64-entry cache</li>
+            <li>ACPI RSDP/RSDT/MADT/FADT parser &amp; S5 poweroff</li>
+            <li>Local APIC probe, PCI DeviceManager, BGA 1024×768×32</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Networking &amp; Security</h3>
+          <ul>
+            <li>VirtIO-Net, Ethernet II, ARP, IPv4, ICMP, UDP, TCP</li>
+            <li>DHCP auto-config, DNS resolver &amp; BSD Socket API</li>
+            <li><strong>PBKDF2-HMAC-SHA256</strong> salted authentication</li>
+            <li>Syscall capability masks &amp; SHA-256 package verification</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="screenshots">
+      <h2>Desktop &amp; Applications</h2>
+      <p class="section-sub">Captured directly from live QEMU sessions. Supports Light &amp; Dark themes, 4 workspaces, edge snapping, and 11 native apps.</p>
+      <div class="grid-2">
+        <div class="card shot-card">
+          <img src="assets/desktop_light.png" alt="HOLA OS Light Theme" />
+          <h3>Light-First Design System</h3>
+          <p>Top system bar, floating dock, HOLA Command, notifications, and multi-window Z-order compositor.</p>
+        </div>
+        <div class="card shot-card">
+          <img src="assets/desktop_dark.png" alt="HOLA OS Dark Theme" />
+          <h3>Balanced Dark Mode</h3>
+          <p>Instant live theme switching with shared component tokens across Terminal, Files, Editor, Browser, and Settings.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="qa">
+      <h2>Verified QEMU QA Report</h2>
+      <p class="section-sub">Automated serial regression suite (<code>scripts/regression_suite.ps1</code>) — 11/11 checks passing.</p>
+      <table>
+        <thead>
+          <tr><th>Subsystem Check</th><th>Verified Output</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>ACPI RSDP / MADT / FADT</td><td><code>LAPIC=0xFEE00000 (ID 0, ver 0x14)</code></td><td class="status-pass">PASS</td></tr>
+          <tr><td>AHCI SATA Hardware</td><td><code>ahci0: SATA port 0 active (32768 sectors)</code></td><td class="status-pass">PASS</td></tr>
+          <tr><td>ServiceManager</td><td>7 core OS daemons running (VFS, Net, DHCP, GUI, etc.)</td><td class="status-pass">PASS</td></tr>
+          <tr><td>Capabilities &amp; Auth</td><td><code>root (caps=0x1F)</code> + PBKDF2-HMAC-SHA256</td><td class="status-pass">PASS</td></tr>
+          <tr><td>Recovery &amp; Update Slots</td><td>7/7 paths verified, <code>active_slot=A</code>, <code>rollback_slot=B</code></td><td class="status-pass">PASS</td></tr>
+          <tr><td>Package Lifecycle (SHA-256)</td><td><code>pkg install</code> / <code>pkg run</code> / <code>pkg rm</code> (PID 3 exit 0)</td><td class="status-pass">PASS</td></tr>
+          <tr><td>ICMP Ping</td><td><code>10.0.2.2</code>: 3 transmitted, 3 received (0 ms)</td><td class="status-pass">PASS</td></tr>
+          <tr><td>Ring 3 Fault Isolation</td><td>Faulty PID 4 <code>#PF</code> terminated safely; kernel unaffected</td><td class="status-pass">PASS</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="downloads">
+      <h2>Quick Start &amp; Downloads</h2>
+      <p class="section-sub">Run the pre-built release from <code>dist/</code> in QEMU—no Rust toolchain required.</p>
+      <pre class="code-block"># Windows (PowerShell)
+.\dist\run.ps1
+
+# Windows (Command Prompt)
+dist\run.bat
+
+# Linux / macOS
+./dist/run.sh</pre>
+      <div class="hero-actions" style="margin-top:16px;">
+        <a class="btn btn-primary" href="https://github.com/abhinavkhuntia404/holaos/tree/main/dist" target="_blank" rel="noopener">Download Release (dist/)</a>
+        <a class="btn btn-secondary" href="https://github.com/abhinavkhuntia404/holaos/blob/main/RELEASE_NOTES.md" target="_blank" rel="noopener">Release Notes (v5.0.0)</a>
+      </div>
+    </section>
+
+    <section id="sdk">
+      <h2>Native Developer SDK (Rust &amp; C)</h2>
+      <p class="section-sub">Build isolated Ring 3 ELF64 applications using <code>sdk/hola_sdk.h</code> or <code>sdk/hola_app_template.rs</code>.</p>
+      <pre class="code-block">#include "hola_sdk.h"
+
+void _start(void) {
+    const char msg[] = "[C-SDK:RING3] Hello from HOLA C Userland!\n";
+    hola_write(1, msg, sizeof(msg) - 1);
+    hola_exit(0);
+}</pre>
+    </section>
+  </main>
+
+  <footer class="container">
+    <span>HOLA OS 5.0.0 · Independent x86-64 Operating System · MIT OR Apache-2.0</span>
+    <span><a href="https://github.com/abhinavkhuntia404/holaos" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;">github.com/abhinavkhuntia404/holaos</a></span>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

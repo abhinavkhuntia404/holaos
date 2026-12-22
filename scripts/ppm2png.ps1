@@ -1,8 +1,10 @@
+param(
+    [string]$ppmPath = "dist/desktop.ppm",
+    [string]$pngDist = "dist/desktop.png"
+)
 Add-Type -AssemblyName System.Drawing
 
-$ppmPath = "dist/desktop.ppm"
-$pngDist = "dist/desktop.png"
-$pngArtifact = "C:\Users\victus\.gemini\antigravity\brain\e169fb67-b880-4f6f-89c1-fa3dc2a2895c\desktop.png"
+$pngArtifact = "C:\Users\victus\.gemini\antigravity\brain\e169fb67-b880-4f6f-89c1-fa3dc2a2895c\" + [System.IO.Path]::GetFileName($pngDist)
 
 $bytes = [System.IO.File]::ReadAllBytes($ppmPath)
 $idx = 0
@@ -33,3 +35,4 @@ $bmp.Save($pngDist, [System.Drawing.Imaging.ImageFormat]::Png)
 $bmp.Save($pngArtifact, [System.Drawing.Imaging.ImageFormat]::Png)
 $bmp.Dispose()
 Write-Host "Screenshot saved to $pngDist and $pngArtifact"
+

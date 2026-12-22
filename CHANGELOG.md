@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [1.0.0–5.0.0] — 2026-12-22 (Complete HOLA OS 1.0–5.0 Platform Release)
+
+### Added
+- **HOLA 3.0 (Hardware & System Platform)**: Full ACPI RSDP/RSDT/MADT/FADT table parser and MMIO Local APIC reader (`hal/acpi.rs`), plus PCI class discovery for AHCI (`0x01:0x06`), NVMe (`0x01:0x08`), and USB HCI (`0x0C:0x03`) registered in `DeviceManager`.
+- **HOLA 4.0 (Security, Services & SDK)**: Capability bitmask permissions (`security/perms.rs`), `ServiceManager` tracking 7 core OS services (`services/mod.rs`), Ring 3 ELF64 application SDK (`sdk/README.md`, `sdk/hola_app_template.rs`), and native `app_store` package lifecycle.
+- **HOLA 5.0 (Recovery & Automated QA)**: `recovery::verify_and_repair()` (`recovery.rs`) for `/hola/*`, `/apps`, `/config`, `/logs`, PMM pool, and HAL devices, plus automated QEMU serial regression suite (`scripts/regression_suite.ps1`).
+- **Desktop & Applications**: Light/Dark theme engine, 4 workspaces, edge snapping, window resize, clipboard (`Ctrl+C`/`Ctrl+V`), HOLA Command, Login/Power screens, and 9 native applications including `HOLA Browser` and `HOLA App Store`.
+
+---
+
 ## [0.2.0] — 2026-11-16 (Phase 2 + Phase 3: Graphical Desktop Release)
 
 ### Added

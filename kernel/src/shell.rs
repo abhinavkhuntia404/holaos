@@ -7,7 +7,7 @@ use crate::arch::x86_64::{idt, get_cpu_vendor, syscall, vga};
 use crate::c_interop;
 use crate::memory::allocator::{HEAP_START, HEAP_SIZE};
 use crate::fs::GLOBAL_FS;
-use crate::task::{SCHEDULER, TaskState};
+use crate::task::{SCHEDULER, ProcessState, ExecutionRing};
 
 pub fn execute_command(input: &str) {
     let trimmed = input.trim();
@@ -88,16 +88,21 @@ pub fn execute_command(input: &str) {
         }
         "ps" => {
             let sched = SCHEDULER.lock();
-            let tasks = sched.list_tasks();
-            serial_println!("  PID TTY      STAT   PRIO    TICKS COMMAND");
-            for (id, name, state, prio, runtime) in tasks {
-                let stat_char = match state {
-                    TaskState::Ready => "R",
-                    TaskState::Running => "O",
-                    TaskState::Blocked => "S",
-                    TaskState::Terminated => "Z",
+            let procs = sched.list_processes();
+            serial_println!("  PID RING    STAT   PRIO    TICKS COMMAND");
+            for (id, name, state, ring, prio, runtime) in procs {
+                let ring_str = match ring {
+                    ExecutionRing::Ring0Kernel => "Ring0",
+                    ExecutionRing::Ring3User => "Ring3",
                 };
-                serial_println!("{:>5} tty0     {:<4}   {:>4} {:>8} [{}]", id, stat_char, prio, runtime, name);
+                let stat_char = match state {
+                    ProcessState::Created => "C",
+                    ProcessState::Ready => "R",
+                    ProcessState::Running => "O",
+                    ProcessState::Blocked(_) => "S",
+                    ProcessState::Terminated => "Z",
+                };
+                serial_println!("{:>5} {:<5}   {:<4}   {:>4} {:>8} [{}]", id, ring_str, stat_char, prio, runtime, name);
             }
         }
         "free" | "mem" => {
@@ -138,15 +143,13 @@ pub fn execute_command(input: &str) {
             let s = format!("Allocated {} elements dynamically on heap", v.len());
             serial_println!("[DIAG:HEAP] Vector: {:?} ({})", v, s);
 
-            // 5. Task Scheduler Dispatcher
-            let mut sched = SCHEDULER.lock();
-            if let Some(tid) = sched.schedule_next() {
-                serial_println!("[DIAG:SCHED] Dispatched task PID {}", tid.0);
-                sched.step_current();
-            }
+            // 5. Preemptive Task Scheduler Dispatcher
+            let sched = SCHEDULER.lock();
+            let procs = sched.list_processes();
+            serial_println!("[DIAG:SCHED] Active preemptive processes: {}", procs.len());
 
             // 6. Fast Syscall Dispatcher
-            let sys_res = syscall::sys_dispatch(1, 0x1000, 16);
+            let sys_res = syscall::rust_syscall_handler(syscall::SYS_GETPID, 0, 0, 0, 0);
             serial_println!("[DIAG:SYSCALL] Fast Syscall Dispatcher Return Code: {}", sys_res);
 
             serial_println!("=== All Diagnostics Completed Successfully ===");

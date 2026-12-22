@@ -18,6 +18,7 @@ pub struct MouseEvent {
     pub right_pressed: bool,
     pub middle_pressed: bool,
     pub left_clicked: bool,
+    pub right_clicked: bool,
 }
 
 pub struct MouseState {
@@ -27,6 +28,7 @@ pub struct MouseState {
     pub right_button: bool,
     pub middle_button: bool,
     prev_left_button: bool,
+    prev_right_button: bool,
     packet: [u8; 3],
     cycle: u8,
     event_queue: [Option<MouseEvent>; 16],
@@ -43,6 +45,7 @@ impl MouseState {
             right_button: false,
             middle_button: false,
             prev_left_button: false,
+            prev_right_button: false,
             packet: [0; 3],
             cycle: 0,
             event_queue: [None; 16],
@@ -109,6 +112,7 @@ impl MouseState {
 
                 // Click is detected on mouse release after press
                 let left_clicked = self.prev_left_button && !left;
+                let right_clicked = self.prev_right_button && !right;
 
                 self.cursor_x = new_x;
                 self.cursor_y = new_y;
@@ -116,6 +120,7 @@ impl MouseState {
                 self.right_button = right;
                 self.middle_button = middle;
                 self.prev_left_button = left;
+                self.prev_right_button = right;
 
                 self.push_event(MouseEvent {
                     x: new_x,
@@ -124,6 +129,7 @@ impl MouseState {
                     right_pressed: right,
                     middle_pressed: middle,
                     left_clicked,
+                    right_clicked,
                 });
             }
             _ => self.cycle = 0,
@@ -244,3 +250,4 @@ pub fn handle_mouse_byte(byte: u8) {
 pub fn pop_mouse_event() -> Option<MouseEvent> {
     MOUSE.lock().pop_event()
 }
+

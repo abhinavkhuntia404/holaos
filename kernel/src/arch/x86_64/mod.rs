@@ -5,6 +5,7 @@ pub mod interrupts;
 pub mod io;
 pub mod pci;
 pub mod serial;
+pub mod speaker;
 pub mod syscall;
 pub mod vga;
 

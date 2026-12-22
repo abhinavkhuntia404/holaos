@@ -1,7 +1,25 @@
+pub mod app_store;
+pub mod browser;
+pub mod calculator;
+pub mod clock;
 pub mod file_explorer;
+pub mod hola_command;
+pub mod network_manager;
+pub mod screenshot;
 pub mod settings;
+pub mod system_monitor;
 pub mod terminal;
+pub mod text_editor;
 
+pub use app_store::AppStoreApp;
+pub use browser::BrowserApp;
+pub use calculator::CalculatorApp;
+pub use clock::ClockApp;
 pub use file_explorer::FileExplorerApp;
+pub use hola_command::{HolaCommand, HOLA_CMD};
+pub use network_manager::NetworkManagerApp;
+pub use screenshot::ScreenshotApp;
 pub use settings::SettingsApp;
+pub use system_monitor::SystemMonitorApp;
 pub use terminal::GraphicalTerminal;
+pub use text_editor::TextEditorApp;

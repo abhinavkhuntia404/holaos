@@ -207,3 +207,4 @@ pub fn get_glyph(c: char) -> &'static [u8; 16] {
         &FONT_8X16[0] // space
     }
 }
+

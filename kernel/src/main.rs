@@ -4,14 +4,21 @@
 extern crate alloc;
 
 mod arch;
+mod apps_store;
 mod c_interop;
 mod fs;
 mod graphics;
 mod gui;
+mod hal;
+mod intelligence;
 mod keyboard;
 mod memory;
 mod mouse;
+mod net;
 mod panic;
+mod recovery;
+mod security;
+mod services;
 mod shell;
 mod task;
 
@@ -84,7 +91,7 @@ pub extern "C" fn kernel_main(pvh_info_ptr: u64) -> ! {
 
     // 4. Segmentation & Task State Segment
     arch::x86_64::gdt::init_gdt();
-    serial_println!("[    0.000000] gdt: 64-bit descriptors loaded; tss at 0x18 (ist1 16KiB stack)");
+    serial_println!("[    0.000000] gdt: 64-bit descriptors loaded (User DPL3 at 0x1B/0x23); tss at 0x28 (ist1 16KiB stack)");
 
     // 5. Interrupt Descriptor Table
     arch::x86_64::idt::init_idt();
@@ -94,6 +101,7 @@ pub extern "C" fn kernel_main(pvh_info_ptr: u64) -> ! {
     memory::allocator::init_heap();
     serial_println!("[    0.000000] kmem: 16384 KiB locked heap initialized at 0x00200000");
     memory::pmm::init_pmm();
+    serial_println!("[    0.000000] vmm: 4-level x86_64 paging engine active (address space isolation enabled)");
 
     // 7. PIC 8259 & PIT 8254 Timer
     arch::x86_64::interrupts::init_pic();
@@ -107,13 +115,25 @@ pub extern "C" fn kernel_main(pvh_info_ptr: u64) -> ! {
     serial_println!("[    0.000000] kbd0: AT/PS2 keyboard controller ready at port 0x60 irq 1");
     mouse::init_mouse();
 
-    // 9. In-Memory Root Filesystem (RamFS)
-    fs::init_fs();
-    serial_println!("[    0.000000] vfs: in-memory rootfs (ramfs) mounted at /");
+    // 9. Persistent Storage Engine & Universal VFS (FAT32 + RamFS + VirtIO)
+    fs::init_storage();
 
-    // 10. Process & Task Scheduler
+    // 9.5 Native Networking Subsystem (VirtIO-Net + TCP/IP + DHCP + DNS)
+    net::init_network();
+
+    // 9.6 Hardware Abstraction Layer, PCI DeviceManager & ACPI
+    hal::init_hal();
+
+    // 9.7 Security & User Account Management
+    security::init_users();
+    services::init_services();
+    serial_println!("[    0.000000] sec: user management active (uid 0 root, uid 1000 default)");
+    serial_println!("[    0.000000] svc: ServiceManager started 7 core OS services");
+
+    // 10. Process & Preemptive Task Scheduler
     task::init_scheduler();
-    serial_println!("[    0.000000] sched: round-robin task scheduler initialized (2 system tasks)");
+    task::SCHEDULER.lock().spawn_kernel_task("telemetry_worker", background_worker, 2);
+    serial_println!("[    0.000000] sched: preemptive priority-aware scheduler initialized (PID 1 desktop_shell)");
 
     // 11. User-Mode Syscall MSRs
     arch::x86_64::syscall::init_syscall_architecture();
@@ -150,19 +170,43 @@ pub extern "C" fn kernel_main(pvh_info_ptr: u64) -> ! {
         serial_println!("-------------------------------------------------------");
 
         // Spawn default desktop applications
-        let term_win_id = gui::WINDOW_MANAGER.lock().create_window(">_ HOLA Terminal", 50, 40, 640, 420);
-        let settings_win_id = gui::WINDOW_MANAGER.lock().create_window("* System Settings", 420, 160, 540, 380);
+        let term_win_id = gui::WINDOW_MANAGER.lock().create_window(">_ HOLA Terminal", 24, 40, 480, 430);
+        let monitor_win_id = gui::WINDOW_MANAGER.lock().create_window("~ System Monitor", 518, 40, 482, 430);
+        let settings_win_id = gui::WINDOW_MANAGER.lock().create_window("* System Settings", 260, 150, 504, 370);
+        gui::WINDOW_MANAGER.lock().minimize_window(settings_win_id);
         gui::WINDOW_MANAGER.lock().focus_window(term_win_id);
 
         let mut terminal_app = gui::apps::GraphicalTerminal::new(term_win_id);
-        let settings_app = gui::apps::SettingsApp::new(settings_win_id);
+        let mut settings_app = gui::apps::SettingsApp::new(settings_win_id);
+        let mut system_monitor_app = gui::apps::SystemMonitorApp::new(monitor_win_id);
         let mut explorer_app: Option<gui::apps::FileExplorerApp> = None;
+        let mut net_mgr_app: Option<gui::apps::NetworkManagerApp> = None;
+        let mut store_app: Option<gui::apps::AppStoreApp> = None;
+        let mut browser_app: Option<gui::apps::BrowserApp> = None;
+        let mut editor_app: Option<gui::apps::TextEditorApp> = None;
+        let mut calc_app: Option<gui::apps::CalculatorApp> = None;
+        let mut clock_app: Option<gui::apps::ClockApp> = None;
+        let mut screenshot_app: Option<gui::apps::ScreenshotApp> = None;
 
-        let mut last_render_ticks: u64 = 0;
+        gui::notify("HOLA OS 1.0 Ready", "Storage, NetStack & Ring 3 active", gui::NotifyLevel::Success);
+
+        let mut last_sec: u64 = u64::MAX;
+        let mut needs_app_redraw: bool = true;
+        let mut needs_composite: bool = true;
 
         loop {
             // 1. Process Mouse Events
             while let Some(ev) = mouse::pop_mouse_event() {
+                needs_composite = true;
+                if ev.left_clicked || ev.right_clicked {
+                    needs_app_redraw = true;
+                }
+                if gui::login::LOGIN_SCREEN.lock().is_locked {
+                    if let Some("poweroff") = gui::login::LOGIN_SCREEN.lock().handle_mouse(&ev) {
+                        terminal_app.execute_command("exit");
+                    }
+                    continue;
+                }
                 if let Some(action) = gui::DESKTOP.lock().handle_mouse_event(&ev) {
                     match action {
                         gui::DesktopAction::OpenTerminal => {
@@ -171,7 +215,7 @@ pub extern "C" fn kernel_main(pvh_info_ptr: u64) -> ! {
                             if exists {
                                 wm.focus_window(terminal_app.window_id);
                             } else {
-                                let new_id = wm.create_window(">_ HOLA Terminal", 50, 40, 640, 420);
+                                let new_id = wm.create_window(">_ HOLA Terminal", 36, 42, 580, 420);
                                 terminal_app = gui::apps::GraphicalTerminal::new(new_id);
                                 wm.focus_window(new_id);
                             }
@@ -182,26 +226,197 @@ pub extern "C" fn kernel_main(pvh_info_ptr: u64) -> ! {
                             if exists {
                                 wm.focus_window(settings_app.window_id);
                             } else {
-                                let new_id = wm.create_window("* System Settings", 420, 160, 540, 380);
+                                let new_id = wm.create_window("* System Settings", 200, 140, 560, 380);
+                                settings_app = gui::apps::SettingsApp::new(new_id);
                                 wm.focus_window(new_id);
                             }
                         }
                         gui::DesktopAction::OpenFileExplorer => {
                             let mut wm = gui::WINDOW_MANAGER.lock();
-                            let new_id = wm.create_window("# File Explorer", 120, 100, 480, 320);
-                            explorer_app = Some(gui::apps::FileExplorerApp::new(new_id));
-                            wm.focus_window(new_id);
+                            if let Some(ref exp) = explorer_app {
+                                if wm.windows.iter().any(|w| w.id == exp.window_id) {
+                                    wm.focus_window(exp.window_id);
+                                } else {
+                                    let new_id = wm.create_window("# File Explorer", 120, 80, 520, 360);
+                                    explorer_app = Some(gui::apps::FileExplorerApp::new(new_id));
+                                    wm.focus_window(new_id);
+                                }
+                            } else {
+                                let new_id = wm.create_window("# File Explorer", 120, 80, 520, 360);
+                                explorer_app = Some(gui::apps::FileExplorerApp::new(new_id));
+                                wm.focus_window(new_id);
+                            }
                         }
-                        gui::DesktopAction::RunDiagnostics => {
-                            terminal_app.execute_command("diag");
-                            gui::WINDOW_MANAGER.lock().focus_window(terminal_app.window_id);
+                        gui::DesktopAction::OpenSystemMonitor => {
+                            let mut wm = gui::WINDOW_MANAGER.lock();
+                            let exists = wm.windows.iter().any(|w| w.id == system_monitor_app.window_id);
+                            if exists {
+                                wm.focus_window(system_monitor_app.window_id);
+                            } else {
+                                let new_id = wm.create_window("~ System Monitor", 440, 50, 550, 400);
+                                system_monitor_app = gui::apps::SystemMonitorApp::new(new_id);
+                                wm.focus_window(new_id);
+                            }
+                        }
+                        gui::DesktopAction::OpenNetworkManager => {
+                            let mut wm = gui::WINDOW_MANAGER.lock();
+                            if let Some(ref nm) = net_mgr_app {
+                                if wm.windows.iter().any(|w| w.id == nm.window_id) {
+                                    wm.focus_window(nm.window_id);
+                                } else {
+                                    let new_id = wm.create_window("@ Network Manager", 180, 100, 540, 340);
+                                    net_mgr_app = Some(gui::apps::NetworkManagerApp::new(new_id));
+                                    wm.focus_window(new_id);
+                                }
+                            } else {
+                                let new_id = wm.create_window("@ Network Manager", 180, 100, 540, 340);
+                                net_mgr_app = Some(gui::apps::NetworkManagerApp::new(new_id));
+                                wm.focus_window(new_id);
+                            }
+                        }
+                        gui::DesktopAction::OpenAppStore => {
+                            let mut wm = gui::WINDOW_MANAGER.lock();
+                            if let Some(ref st) = store_app {
+                                if wm.windows.iter().any(|w| w.id == st.window_id) {
+                                    wm.focus_window(st.window_id);
+                                } else {
+                                    let new_id = wm.create_window("+ HOLA App Store", 160, 70, 620, 370);
+                                    store_app = Some(gui::apps::AppStoreApp::new(new_id));
+                                    wm.focus_window(new_id);
+                                }
+                            } else {
+                                let new_id = wm.create_window("+ HOLA App Store", 160, 70, 620, 370);
+                                store_app = Some(gui::apps::AppStoreApp::new(new_id));
+                                wm.focus_window(new_id);
+                            }
+                        }
+                        gui::DesktopAction::OpenBrowser => {
+                            let mut wm = gui::WINDOW_MANAGER.lock();
+                            if let Some(ref br) = browser_app {
+                                if wm.windows.iter().any(|w| w.id == br.window_id) {
+                                    wm.focus_window(br.window_id);
+                                } else {
+                                    let new_id = wm.create_window("= HOLA Browser", 100, 56, 680, 420);
+                                    browser_app = Some(gui::apps::BrowserApp::new(new_id));
+                                    wm.focus_window(new_id);
+                                }
+                            } else {
+                                let new_id = wm.create_window("= HOLA Browser", 100, 56, 680, 420);
+                                browser_app = Some(gui::apps::BrowserApp::new(new_id));
+                                wm.focus_window(new_id);
+                            }
+                        }
+                        gui::DesktopAction::OpenTextEditor => {
+                            let mut wm = gui::WINDOW_MANAGER.lock();
+                            if let Some(ref ed) = editor_app {
+                                if wm.windows.iter().any(|w| w.id == ed.window_id) {
+                                    wm.focus_window(ed.window_id);
+                                } else {
+                                    let new_id = wm.create_window("E Text Editor", 140, 72, 580, 380);
+                                    editor_app = Some(gui::apps::TextEditorApp::new(new_id));
+                                    wm.focus_window(new_id);
+                                }
+                            } else {
+                                let new_id = wm.create_window("E Text Editor", 140, 72, 580, 380);
+                                editor_app = Some(gui::apps::TextEditorApp::new(new_id));
+                                wm.focus_window(new_id);
+                            }
+                        }
+                        gui::DesktopAction::OpenCalculator => {
+                            let mut wm = gui::WINDOW_MANAGER.lock();
+                            if let Some(ref cl) = calc_app {
+                                if wm.windows.iter().any(|w| w.id == cl.window_id) {
+                                    wm.focus_window(cl.window_id);
+                                } else {
+                                    let new_id = wm.create_window("C Calculator", 340, 120, 290, 315);
+                                    calc_app = Some(gui::apps::CalculatorApp::new(new_id));
+                                    wm.focus_window(new_id);
+                                }
+                            } else {
+                                let new_id = wm.create_window("C Calculator", 340, 120, 290, 315);
+                                calc_app = Some(gui::apps::CalculatorApp::new(new_id));
+                                wm.focus_window(new_id);
+                            }
+                        }
+                        gui::DesktopAction::OpenHolaCommand => {
+                            gui::apps::HOLA_CMD.lock().toggle();
+                        }
+                        gui::DesktopAction::ToggleTheme => {
+                            // Theme mode toggled in DESKTOP
+                        }
+                        gui::DesktopAction::LockScreen => {
+                            gui::login::LOGIN_SCREEN.lock().lock_session();
+                        }
+                        gui::DesktopAction::Restart => {
+                            crate::hal::acpi::acpi_reboot();
                         }
                         gui::DesktopAction::PowerOff => {
-                            terminal_app.execute_command("exit");
+                            let pm1a = crate::hal::DEVICE_MGR.lock().acpi.pm1a_cnt_blk;
+                            crate::hal::acpi::acpi_poweroff(pm1a);
+                        }
+                    }
+                } else if ev.left_clicked {
+                    // Check if click occurred inside a focused window's client area
+                    let wm = gui::WINDOW_MANAGER.lock();
+                    if let Some(top_win) = wm.windows.iter().rev().find(|w| w.contains_point(ev.x as isize, ev.y as isize)) {
+                        let win_id = top_win.id;
+                        let win_x = top_win.x;
+                        let win_y = top_win.y;
+                        let win_w = top_win.width;
+                        drop(wm);
+
+                        let local_x = (ev.x as isize) - win_x;
+                        let local_y = (ev.y as isize) - (win_y + gui::window::TITLEBAR_HEIGHT as isize);
+                        if local_x >= 0 && local_y >= 0 {
+                            if win_id == settings_app.window_id {
+                                settings_app.handle_click(local_x as usize, local_y as usize);
+                            } else if let Some(ref mut exp) = explorer_app {
+                                if win_id == exp.window_id {
+                                    exp.handle_click(local_x as usize, local_y as usize, win_w);
+                                }
+                            }
+                            if let Some(ref mut nm) = net_mgr_app {
+                                if win_id == nm.window_id {
+                                    nm.handle_click(local_x as usize, local_y as usize);
+                                }
+                            }
+                            if let Some(ref mut st) = store_app {
+                                if win_id == st.window_id {
+                                    st.handle_click(local_x as usize, local_y as usize, win_w);
+                                }
+                            }
+                            if let Some(ref mut br) = browser_app {
+                                if win_id == br.window_id {
+                                    br.handle_click(local_x as usize, local_y as usize, win_w);
+                                }
+                            }
+                            if let Some(ref mut ed) = editor_app {
+                                if win_id == ed.window_id {
+                                    ed.handle_click(local_x as usize, local_y as usize);
+                                }
+                            }
+                            if let Some(ref mut cl) = calc_app {
+                                if win_id == cl.window_id {
+                                    cl.handle_click(local_x as usize, local_y as usize, win_w);
+                                }
+                            }
+                            if let Some(ref mut ck) = clock_app {
+                                if win_id == ck.window_id {
+                                    ck.handle_click(local_x as usize, local_y as usize);
+                                }
+                            }
+                            if let Some(ref mut sc) = screenshot_app {
+                                if win_id == sc.window_id {
+                                    sc.handle_click(local_x as usize, local_y as usize);
+                                }
+                            }
                         }
                     }
                 }
             }
+
+            // 1. Poll Network Stack
+            net::poll_network();
 
             // 2. Process Keyboard & Serial Input
             let ch_opt = if let Some(ch) = keyboard::pop_char() {
@@ -213,16 +428,136 @@ pub extern "C" fn kernel_main(pvh_info_ptr: u64) -> ! {
             };
 
             if let Some(ch) = ch_opt {
-                if ch >= ' ' && ch <= '~' {
-                    crate::serial_print!("{}", ch);
-                } else if ch == '\x08' {
-                    crate::serial_print!("\x08 \x08");
+                needs_app_redraw = true;
+                needs_composite = true;
+                if gui::login::LOGIN_SCREEN.lock().is_locked {
+                    gui::login::LOGIN_SCREEN.lock().handle_char(ch);
+                    continue;
                 }
-                terminal_app.handle_char(ch);
+                let mut cmd_modal = gui::apps::HOLA_CMD.lock();
+                if cmd_modal.is_open {
+                    if ch == '\x1B' {
+                        cmd_modal.is_open = false;
+                    } else if let Some(action_str) = cmd_modal.handle_char(ch) {
+                        drop(cmd_modal);
+                        match action_str {
+                            "terminal" => {
+                                let mut wm = gui::WINDOW_MANAGER.lock();
+                                wm.focus_window(terminal_app.window_id);
+                            }
+                            "settings" => {
+                                let mut wm = gui::WINDOW_MANAGER.lock();
+                                wm.focus_window(settings_app.window_id);
+                            }
+                            "monitor" => {
+                                let mut wm = gui::WINDOW_MANAGER.lock();
+                                wm.focus_window(system_monitor_app.window_id);
+                            }
+                            "files" => {
+                                let mut wm = gui::WINDOW_MANAGER.lock();
+                                if let Some(ref exp) = explorer_app {
+                                    wm.focus_window(exp.window_id);
+                                } else {
+                                    let new_id = wm.create_window("# File Explorer", 120, 80, 520, 360);
+                                    explorer_app = Some(gui::apps::FileExplorerApp::new(new_id));
+                                    wm.focus_window(new_id);
+                                }
+                            }
+                            "theme" => {
+                                crate::graphics::color::toggle_theme();
+                            }
+                            "clock" => {
+                                let mut wm = gui::WINDOW_MANAGER.lock();
+                                if let Some(ref ck) = clock_app {
+                                    wm.focus_window(ck.window_id);
+                                } else {
+                                    let new_id = wm.create_window("Clock & Stopwatch", 300, 140, 360, 230);
+                                    clock_app = Some(gui::apps::ClockApp::new(new_id));
+                                    wm.focus_window(new_id);
+                                }
+                            }
+                            "screenshot" => {
+                                let mut wm = gui::WINDOW_MANAGER.lock();
+                                if let Some(ref sc) = screenshot_app {
+                                    wm.focus_window(sc.window_id);
+                                } else {
+                                    let new_id = wm.create_window("Screenshot Utility", 260, 180, 420, 220);
+                                    screenshot_app = Some(gui::apps::ScreenshotApp::new(new_id));
+                                    wm.focus_window(new_id);
+                                }
+                            }
+                            "diag" => {
+                                terminal_app.execute_command("diag");
+                                gui::WINDOW_MANAGER.lock().focus_window(terminal_app.window_id);
+                            }
+                            "exit" => {
+                                terminal_app.execute_command("exit");
+                            }
+                            _ => {}
+                        }
+                    }
+                } else if ch == '`' {
+                    cmd_modal.toggle();
+                } else if ch == '\x11' {
+                    drop(cmd_modal);
+                    gui::WINDOW_MANAGER.lock().focus_next_window();
+                } else if ch == '\x12' {
+                    drop(cmd_modal);
+                    gui::WINDOW_MANAGER.lock().close_focused_window();
+                } else if ch == '\x13' || ch == '\x14' || ch == '\x15' || ch == '\x17' {
+                    drop(cmd_modal);
+                    let ws = match ch {
+                        '\x13' => 1,
+                        '\x14' => 2,
+                        '\x15' => 3,
+                        _ => 4,
+                    };
+                    gui::WINDOW_MANAGER.lock().switch_workspace(ws);
+                } else {
+                    drop(cmd_modal);
+                    let focused_id = {
+                        let wm = gui::WINDOW_MANAGER.lock();
+                        wm.windows.iter().rev().find(|w| w.is_focused).map(|w| w.id)
+                    };
+                    if let Some(ref mut br) = browser_app {
+                        if Some(br.window_id) == focused_id {
+                            br.handle_char(ch);
+                            continue;
+                        }
+                    }
+                    if let Some(ref mut ed) = editor_app {
+                        if Some(ed.window_id) == focused_id {
+                            ed.handle_char(ch);
+                            continue;
+                        }
+                    }
+                    if let Some(ref mut cl) = calc_app {
+                        if Some(cl.window_id) == focused_id {
+                            cl.handle_char(ch);
+                            continue;
+                        }
+                    }
+                    if ch >= ' ' && ch <= '~' {
+                        crate::serial_print!("{}", ch);
+                    } else if ch == '\x08' {
+                        crate::serial_print!("\x08 \x08");
+                    }
+                    terminal_app.handle_char(ch);
+                }
             }
 
-            // 3. Update Window Application Content Buffers
-            {
+            // 3. Check 1-second clock & notification expiry boundary
+            let current_ticks = unsafe { arch::x86_64::idt::TIMER_TICKS };
+            let current_sec = current_ticks / 100;
+            if current_sec != last_sec {
+                last_sec = current_sec;
+                needs_app_redraw = true;
+                needs_composite = true;
+            }
+
+            // 4. Update Window Application Content Buffers (only when dirty)
+            if needs_app_redraw {
+                needs_app_redraw = false;
                 let mut wm = gui::WINDOW_MANAGER.lock();
                 if let Some(win) = wm.get_window_mut(terminal_app.window_id) {
                     if win.is_visible && !win.is_minimized {
@@ -234,6 +569,11 @@ pub extern "C" fn kernel_main(pvh_info_ptr: u64) -> ! {
                         settings_app.render_to_buffer(&mut win.buffer, win.width, win.height);
                     }
                 }
+                if let Some(win) = wm.get_window_mut(system_monitor_app.window_id) {
+                    if win.is_visible && !win.is_minimized {
+                        system_monitor_app.render_to_buffer(&mut win.buffer, win.width, win.height);
+                    }
+                }
                 if let Some(ref exp) = explorer_app {
                     if let Some(win) = wm.get_window_mut(exp.window_id) {
                         if win.is_visible && !win.is_minimized {
@@ -241,22 +581,75 @@ pub extern "C" fn kernel_main(pvh_info_ptr: u64) -> ! {
                         }
                     }
                 }
+                if let Some(ref nm) = net_mgr_app {
+                    if let Some(win) = wm.get_window_mut(nm.window_id) {
+                        if win.is_visible && !win.is_minimized {
+                            nm.render_to_buffer(&mut win.buffer, win.width, win.height);
+                        }
+                    }
+                }
+                if let Some(ref st) = store_app {
+                    if let Some(win) = wm.get_window_mut(st.window_id) {
+                        if win.is_visible && !win.is_minimized {
+                            st.render_to_buffer(&mut win.buffer, win.width, win.height);
+                        }
+                    }
+                }
+                if let Some(ref br) = browser_app {
+                    if let Some(win) = wm.get_window_mut(br.window_id) {
+                        if win.is_visible && !win.is_minimized {
+                            br.render_to_buffer(&mut win.buffer, win.width, win.height);
+                        }
+                    }
+                }
+                if let Some(ref ed) = editor_app {
+                    if let Some(win) = wm.get_window_mut(ed.window_id) {
+                        if win.is_visible && !win.is_minimized {
+                            ed.render_to_buffer(&mut win.buffer, win.width, win.height);
+                        }
+                    }
+                }
+                if let Some(ref cl) = calc_app {
+                    if let Some(win) = wm.get_window_mut(cl.window_id) {
+                        if win.is_visible && !win.is_minimized {
+                            cl.render_to_buffer(&mut win.buffer, win.width, win.height);
+                        }
+                    }
+                }
+                if let Some(ref ck) = clock_app {
+                    if let Some(win) = wm.get_window_mut(ck.window_id) {
+                        if win.is_visible && !win.is_minimized {
+                            ck.render_to_buffer(&mut win.buffer, win.width, win.height);
+                        }
+                    }
+                }
+                if let Some(ref sc) = screenshot_app {
+                    if let Some(win) = wm.get_window_mut(sc.window_id) {
+                        if win.is_visible && !win.is_minimized {
+                            sc.render_to_buffer(&mut win.buffer, win.width, win.height);
+                        }
+                    }
+                }
             }
 
-            // 4. Desktop Compositing & Presentation (Rate limited to avoid bus saturation)
-            let current_ticks = unsafe { arch::x86_64::idt::TIMER_TICKS };
-            if current_ticks != last_render_ticks {
-                last_render_ticks = current_ticks;
+            // 5. Desktop Compositing & Presentation (only when dirty: mouse move, key, or 1s tick)
+            if needs_composite {
+                needs_composite = false;
 
                 let mut disp = graphics::DISPLAY.lock();
                 let mut canvas = disp.canvas();
-                gui::DESKTOP.lock().render(&mut canvas);
+                if gui::login::LOGIN_SCREEN.lock().is_locked {
+                    gui::login::LOGIN_SCREEN.lock().render(&mut canvas);
+                } else {
+                    gui::DESKTOP.lock().render(&mut canvas);
+                    gui::NOTIFICATIONS.lock().render(&mut canvas);
+                    gui::apps::HOLA_CMD.lock().render(&mut canvas);
+                }
                 mouse::MOUSE.lock().render_cursor(&mut canvas);
                 disp.present();
             }
 
-            // 5. Cooperative Task Scheduling
-            task::SCHEDULER.lock().step_current();
+            // 5. Preemptive scheduling handles task switching via timer IRQ0
 
             // 6. Halt CPU until next interrupt (Timer, Keyboard, Mouse)
             unsafe {
@@ -315,5 +708,11 @@ pub extern "C" fn kernel_main(pvh_info_ptr: u64) -> ! {
                 }
             }
         }
+    }
+}
+
+fn background_worker() {
+    loop {
+        unsafe { core::arch::asm!("pause"); }
     }
 }

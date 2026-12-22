@@ -46,6 +46,7 @@ pub struct IdtDescriptor {
 pub static mut IDT: [IdtEntry; 256] = [IdtEntry::empty(); 256];
 
 #[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct CpuContext {
     pub rax: u64,
     pub rbx: u64,
@@ -87,13 +88,24 @@ pub static mut TIMER_TICKS: u64 = 0;
 
 #[no_mangle]
 pub extern "C" fn rust_interrupt_handler(ctx: &mut CpuContext) {
+    let is_user_mode = (ctx.cs & 3) == 3;
+    let current_ticks = unsafe { TIMER_TICKS };
+
     match ctx.vector {
         0 => {
-            serial_println!("\n[EXCEPTION #DE] Divide-by-Zero Error!");
-            serial_println!("  RIP: 0x{:016X}  CS: 0x{:04X}  RFLAGS: 0x{:016X}", ctx.rip, ctx.cs, ctx.rflags);
-            serial_println!("  RSP: 0x{:016X}  SS: 0x{:04X}", ctx.rsp, ctx.ss);
-            serial_println!("[SYSTEM] Halting on fatal exception.");
-            loop { unsafe { core::arch::asm!("cli; hlt"); } }
+            // #DE Divide-by-Zero
+            if is_user_mode {
+                serial_println!("\n[FAULT ISOLATION: #DE] User Process divide-by-zero at RIP: 0x{:016X}! Terminating user task safely.", ctx.rip);
+                if let Some(mut sched) = crate::task::SCHEDULER.try_lock() {
+                    sched.terminate_current(ctx, -1, current_ticks);
+                }
+            } else {
+                serial_println!("\n[EXCEPTION #DE] Kernel Divide-by-Zero Error!");
+                serial_println!("  RIP: 0x{:016X}  CS: 0x{:04X}  RFLAGS: 0x{:016X}", ctx.rip, ctx.cs, ctx.rflags);
+                serial_println!("  RSP: 0x{:016X}  SS: 0x{:04X}", ctx.rsp, ctx.ss);
+                serial_println!("[SYSTEM] Halting on fatal kernel exception.");
+                loop { unsafe { core::arch::asm!("cli; hlt"); } }
+            }
         }
         3 => {
             serial_println!("[EXCEPTION #BP] Breakpoint Trap successfully intercepted!");
@@ -101,9 +113,17 @@ pub extern "C" fn rust_interrupt_handler(ctx: &mut CpuContext) {
             serial_println!("  Resuming execution after breakpoint...");
         }
         6 => {
-            serial_println!("\n[EXCEPTION #UD] Invalid Opcode!");
-            serial_println!("  Faulting RIP: 0x{:016X}", ctx.rip);
-            loop { unsafe { core::arch::asm!("cli; hlt"); } }
+            // #UD Invalid Opcode
+            if is_user_mode {
+                serial_println!("\n[FAULT ISOLATION: #UD] User Process invalid opcode at RIP: 0x{:016X}! Terminating user task safely.", ctx.rip);
+                if let Some(mut sched) = crate::task::SCHEDULER.try_lock() {
+                    sched.terminate_current(ctx, -1, current_ticks);
+                }
+            } else {
+                serial_println!("\n[EXCEPTION #UD] Kernel Invalid Opcode!");
+                serial_println!("  Faulting RIP: 0x{:016X}", ctx.rip);
+                loop { unsafe { core::arch::asm!("cli; hlt"); } }
+            }
         }
         8 => {
             serial_println!("\n[CRITICAL #DF] DOUBLE FAULT CAUGHT ON DEDICATED IST STACK!");
@@ -112,26 +132,44 @@ pub extern "C" fn rust_interrupt_handler(ctx: &mut CpuContext) {
             loop { unsafe { core::arch::asm!("cli; hlt"); } }
         }
         13 => {
-            serial_println!("\n[EXCEPTION #GP] General Protection Fault!");
-            serial_println!("  Error Code: 0x{:X}  RIP: 0x{:016X}", ctx.error_code, ctx.rip);
-            loop { unsafe { core::arch::asm!("cli; hlt"); } }
+            // #GP General Protection Fault
+            if is_user_mode {
+                serial_println!("\n[FAULT ISOLATION: #GP] User Process General Protection Fault at RIP: 0x{:016X} (err: 0x{:X})! Terminating user task safely.", ctx.rip, ctx.error_code);
+                if let Some(mut sched) = crate::task::SCHEDULER.try_lock() {
+                    sched.terminate_current(ctx, -1, current_ticks);
+                }
+            } else {
+                serial_println!("\n[EXCEPTION #GP] Kernel General Protection Fault!");
+                serial_println!("  Error Code: 0x{:X}  RIP: 0x{:016X}", ctx.error_code, ctx.rip);
+                loop { unsafe { core::arch::asm!("cli; hlt"); } }
+            }
         }
         14 => {
+            // #PF Page Fault
             let cr2: u64;
             unsafe { core::arch::asm!("mov {}, cr2", out(reg) cr2); }
-            serial_println!("\n[EXCEPTION #PF] Page Fault at linear address: 0x{:016X}", cr2);
-            serial_println!("  Error Code: 0x{:X}  RIP: 0x{:016X}", ctx.error_code, ctx.rip);
-            loop { unsafe { core::arch::asm!("cli; hlt"); } }
+            if is_user_mode {
+                serial_println!("\n[FAULT ISOLATION: #PF] User Process Page Fault at linear 0x{:016X} (RIP: 0x{:016X}, err: 0x{:X})! Terminating user task safely.", cr2, ctx.rip, ctx.error_code);
+                if let Some(mut sched) = crate::task::SCHEDULER.try_lock() {
+                    sched.terminate_current(ctx, -1, current_ticks);
+                }
+            } else {
+                serial_println!("\n[EXCEPTION #PF] Kernel Page Fault at linear address: 0x{:016X}", cr2);
+                serial_println!("  Error Code: 0x{:X}  RIP: 0x{:016X}", ctx.error_code, ctx.rip);
+                loop { unsafe { core::arch::asm!("cli; hlt"); } }
+            }
         }
         32 => {
             // IRQ0: Timer
-            unsafe {
+            let current_ticks = unsafe {
                 TIMER_TICKS = TIMER_TICKS.wrapping_add(1);
-                // Send EOI to PIC master
-                outb(0x20, 0x20);
-            }
+                outb(0x20, 0x20); // EOI to Master PIC
+                TIMER_TICKS
+            };
+
+            // Preemptive Context Switch
             if let Some(mut sched) = crate::task::SCHEDULER.try_lock() {
-                sched.on_timer_tick();
+                sched.on_timer_tick(ctx, current_ticks);
             }
         }
         33 => {

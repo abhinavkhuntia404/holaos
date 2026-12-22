@@ -108,7 +108,7 @@ boot_pdpt:
 boot_pd0:
     .skip 16384
 boot_stack_bottom:
-    .skip 16384
+    .skip 65536
 boot_stack_top:
 
 .section .rodata, "a"
