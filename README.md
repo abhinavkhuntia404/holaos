@@ -1,4 +1,4 @@
-# HOLA OS (1.0–5.0) — Independent Bare-Metal x86-64 Operating System
+# HOLA OS v1.0 — Independent Bare-Metal x86-64 Operating System
 
 [![Rust Target](https://img.shields.io/badge/target-x86__64--unknown--none-blue.svg)](https://www.rust-lang.org/)
 [![Architecture](https://img.shields.io/badge/arch-x86__64%20Long%20Mode-2563EB.svg)](#architecture)

@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
-## [1.0.0–5.0.0] — 2026-12-22 (Complete HOLA OS 1.0–5.0 Platform Release)
+## [1.0.0] — 2026-12-22 (HOLA OS v1.0 Release)
 
 ### Added
 - **HOLA 3.0 (Hardware & System Platform)**: Full ACPI RSDP/RSDT/MADT/FADT table parser and MMIO Local APIC reader (`hal/acpi.rs`), plus PCI class discovery for AHCI (`0x01:0x06`), NVMe (`0x01:0x08`), and USB HCI (`0x0C:0x03`) registered in `DeviceManager`.

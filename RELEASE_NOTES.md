@@ -1,4 +1,4 @@
-# HOLA OS 5.0.0 — Release Notes (QEMU Engineering Release)
+# HOLA OS v1.0 — Release Notes (QEMU Engineering Release)
 
 **Release Date:** 2026-12-22  
 **Target Architecture:** x86-64 (`x86_64-unknown-none`)  
